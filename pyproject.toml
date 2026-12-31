@@ -1,6 +1,6 @@
 [project]
 name = "wyzectl"
-version = "0.2.0"
+version = "0.3.0"
 description = "Control Wyze lights and plugs from the command line or an MCP client"
 readme = "README.md"
 license = "MIT"

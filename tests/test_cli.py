@@ -39,6 +39,24 @@ def test_plug_on_text_output(lights, capsys):
     assert "Bedroom Lamp" in out and "on" in out and "indoor" in out
 
 
+def test_rename_text_output(lights, capsys):
+    run(lights, "rename", "Office Strip", "Desk Strip")
+    assert "Desk Strip" in capsys.readouterr().out
+
+
+def test_http_error_is_one_line(monkeypatch, capsys):
+    import requests
+
+    def fail(*_):
+        raise requests.HTTPError("500 Server Error")
+
+    monkeypatch.setattr(cli, "run", fail)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["lights"])
+    assert e.value.code == 1
+    assert capsys.readouterr().err == "wyzectl: Wyze request failed: 500 Server Error\n"
+
+
 def test_no_camera_or_lock_commands():
     choices = cli.parser()._subparsers._group_actions[0].choices
     assert set(choices) == {
@@ -49,6 +67,7 @@ def test_no_camera_or_lock_commands():
         "group",
         "plugs",
         "plug",
+        "rename",
         "session",
         "mcp",
     }

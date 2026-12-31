@@ -169,6 +169,14 @@ class FakeClient:
         self.bulbs = FakeBulbs(self)
         self.plugs_data = default_plugs()
         self.plugs = FakePlugs(self)
+        self.ignores_rename = False
+        self.camera = SimpleNamespace(
+            nickname="Front Door",
+            mac="BBBB00000001",
+            type="Camera",
+            product=SimpleNamespace(model="HL_CAM4"),
+            is_online=True,
+        )
 
     def check(self):
         if self.expired:
@@ -182,15 +190,7 @@ class FakeClient:
 
     def devices_list(self):
         self.check()
-        return list(self.bulbs_data) + [
-            SimpleNamespace(
-                nickname="Front Door",
-                mac="BBBB00000001",
-                type="Camera",
-                product=SimpleNamespace(model="HL_CAM4"),
-                is_online=True,
-            )
-        ]
+        return [*self.bulbs_data, *self.plugs_data, self.camera]
 
     def _api_client(self):
         client = self
@@ -199,5 +199,14 @@ class FakeClient:
             def get_object_list(self):
                 client.check()
                 return {"data": {"device_list": [], "device_group_list": client.groups_data}}
+
+            def api_call(self, path, *, json):
+                client.check()
+                client.calls.append((path, json))
+                # Like Wyze: only device_nickname renames; anything else is accepted and ignored.
+                if "device_nickname" in json and not client.ignores_rename:
+                    devices = client.devices_list()
+                    device = next(d for d in devices if d.mac == json["device_mac"])
+                    device.nickname = json["device_nickname"]
 
         return Api()

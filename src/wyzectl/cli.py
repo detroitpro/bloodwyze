@@ -9,6 +9,7 @@
   wyzectl group on|off|set GROUP ...      same, for every light in a group
   wyzectl plugs                           plugs with on/off state
   wyzectl plug get|on|off NAME
+  wyzectl rename NAME NEW_NAME            rename a light or plug (NAME in full)
   wyzectl session check | forget
   wyzectl mcp                             MCP server on stdio
 
@@ -29,6 +30,7 @@ from wyze_sdk.errors import WyzeClientError
 from wyzectl import __version__
 from wyzectl.lights import LightError, Lights
 from wyzectl.plugs import Plugs
+from wyzectl.rename import rename
 from wyzectl.session import ConfigError, Session
 
 
@@ -65,6 +67,10 @@ def parser() -> argparse.ArgumentParser:
     plug = sub.add_parser("plug").add_subparsers(dest="verb", required=True)
     for verb in ("get", "on", "off"):
         plug.add_parser(verb).add_argument("name")
+
+    ren = sub.add_parser("rename")
+    ren.add_argument("name")
+    ren.add_argument("new_name")
 
     session = sub.add_parser("session")
     session.add_argument("verb", choices=["check", "forget"])
@@ -146,6 +152,8 @@ def run(args: argparse.Namespace, lights: Lights, plugs: Plugs | None = None) ->
                 raise LightError("set needs --brightness, --temp or --color")
             result = lights.set_group(args.name, **changes)
         _print([x.to_dict() for x in result], args.json, "light")
+    elif args.cmd == "rename":
+        _print(asdict(rename(lights.session, args.name, args.new_name)), args.json, "device")
     elif args.cmd == "session":
         if args.verb == "forget":
             lights.session.forget()
@@ -170,6 +178,9 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit(2)
     except WyzeClientError as e:
         print(f"wyzectl: Wyze API error: {str(e).splitlines()[0]}", file=sys.stderr)
+        sys.exit(1)
+    except OSError as e:  # requests' HTTP and connection errors
+        print(f"wyzectl: Wyze request failed: {e}", file=sys.stderr)
         sys.exit(1)
 
 

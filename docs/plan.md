@@ -44,6 +44,16 @@ account:
 - Plugs: list with state, on/off (indoor `WLPP1CFH`/`WLPP1`, outdoor `WLPPO`/`WLPPO-SUB`). The owner
   asked for it: two of their plugs power lamps. No timers, away mode or usage records.
 
+## v0.3.0
+
+- Rename a light or plug (`rename.py`). wyze-sdk has no call for it. Found by trial against a real
+  account (2026-12-31): POST `/app/device/set_device_info` with `device_mac`, `device_model` and
+  `device_nickname`. Sending `nickname` instead gets SUCCESS and changes nothing, and the
+  `set_device_Info` spelling used by docker-wyze-bridge now returns HTTP 500.
+- Verified live on one color bulb (`HL_A19C2`, offline at the time): renamed and restored, no other
+  device or detail changed. Not yet verified: white bulbs, plugs.
+- Color Bulb v2 (`HL_A19C2`): on, brightness, color and color temperature verified live the same day.
+
 ## Later
 
 - Scenes (save and restore the state of a group).
