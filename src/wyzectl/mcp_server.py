@@ -11,6 +11,7 @@ from mcp.server.fastmcp import FastMCP
 
 from wyzectl.lights import Lights
 from wyzectl.plugs import Plugs
+from wyzectl.rename import rename
 from wyzectl.session import Session
 
 mcp = FastMCP("wyze")
@@ -48,6 +49,16 @@ def get_plug(name: str) -> dict:
 def set_plug(name: str, on: bool) -> dict:
     """Turn a plug on or off. Returns the state after the change."""
     return plugs().set(name, on=on).to_dict()
+
+
+@mcp.tool()
+def rename_device(name: str, new_name: str) -> dict:
+    """Rename a light or plug, as in the Wyze app. Other devices are refused.
+
+    name: its current name in full (no partial match), or its MAC. new_name must not be in use.
+    Voice assistants and scripts that use the old name need updating.
+    """
+    return asdict(rename(_shared_session(), name, new_name))
 
 
 @mcp.tool()
