@@ -1,0 +1,11 @@
+Package {
+    name: "wyzectl"
+    version: "0.5.0"
+    entry: "wyzectl.main"
+    toolchain: "0.0.28"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    deps: [
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+    ]
+}

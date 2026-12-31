@@ -1,0 +1,210 @@
+/// The command line.
+namespace wyzectl
+
+pub const VERSION: str = "0.5.0"
+
+priv const HELP: str = """
+wyzectl: Wyze lights and plugs from the command line.
+
+  wyzectl devices                         every device on the account (read-only)
+  wyzectl lights [--no-state]             lights with their current state
+  wyzectl groups                          rooms/groups from the Wyze app (lights only)
+  wyzectl light get NAME
+  wyzectl light on NAME | off NAME
+  wyzectl light set NAME [--brightness 1-100] [--temp KELVIN] [--color RRGGBB]
+  wyzectl group on|off|set GROUP ...      same, for every light in a group
+  wyzectl plugs                           plugs with on/off state
+  wyzectl plug get|on|off NAME
+  wyzectl rename NAME NEW_NAME            rename a light, plug or camera (full NAME)
+  wyzectl session check | forget
+  wyzectl mcp                             MCP server on stdio
+
+  --json                                  JSON output
+  --version, --help
+
+Credentials come from WYZE_EMAIL, WYZE_PASSWORD, WYZE_KEY_ID, WYZE_API_KEY (and optional
+WYZE_TOTP_KEY). The session is cached in $$XDG_CACHE_HOME/wyzectl/session.json (WYZECTL_CACHE).
+"""
+
+/// `text` followed by spaces up to `width` characters.
+priv fn pad(text: str, width: u64) -> str {
+    let out = ""
+    std.text.push_pad_end(mut out, text, width, std.text.Char(0x20))
+    out
+}
+
+priv fn switch_word(on: Option<bool>) -> str {
+    match on {
+        .Some(true) => "on"
+        .Some(false) => "off"
+        .None => "?"
+    }
+}
+
+pub fn Light.line(x: Light) -> str {
+    let line = "${pad(x.name, 24)}  ${pad(switch_word(x.on), 4)}"
+    if x.on == .Some(true) {
+        if x.brightness is .Some(b) {
+            let level = "$b"
+            while level.len() < 3 { level = " $level" }
+            line.push("  $level%")
+        }
+        // Wyze reports a color and a temperature for every color light, but not which one shows.
+        if x.color is .Some(c) { line.push("  #$c") } else if x.color_temp is .Some(t) { line.push("  ${t}K") }
+    }
+    "$line  [${x.kind}${if x.online { "" } else { ", offline" }}]"
+}
+
+pub fn Plug.line(x: Plug) -> str {
+    let place = if x.outdoor { "outdoor" } else { "indoor" }
+    "${pad(x.name, 24)}  ${pad(switch_word(x.on), 4)}  [$place${if x.online { "" } else { ", offline" }}]"
+}
+
+pub fn Device.line(x: Device) -> str {
+    "${pad(x.name, 28)}  ${pad(x.r#type, 14)}  ${x.model}${if x.online { "" } else { "  (offline)" }}"
+}
+
+pub fn Group.line(x: Group) -> str { "${x.name}: ${std.text.join(x.lights, ", ")}" }
+
+/// Prints `x` as JSON or as `line`.
+priv fn show<T: std.Json>(x: T, line: str, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${if json { std.json.encode_pretty(x) } else { line.clone() }}\n")?
+}
+
+priv fn show_all<T: std.Json>(xs: Vec<T>, lines: Vec<str>, json: bool) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if json { std.sys.Stdio.write_out("${std.json.encode_pretty(xs)}\n")? } else {
+        for l in lines { std.sys.Stdio.write_out("$l\n")? }
+    }
+}
+
+priv fn usage(move message: str) -> Error { Error.refused("$message (see wyzectl --help)") }
+
+priv fn whole_number(flag: str, text: str) -> i64 fails { Error } {
+    std.num.parse_i64(text) catch { _ => fail usage("$flag takes a whole number, not '$text'") }
+}
+
+/// Reads `--brightness`, `--temp` and `--color` from `args`.
+pub fn parse_change(args: Vec<str>) -> Change fails { Error } {
+    let c = Change {}
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = args[i].clone()
+        let value = ""
+        if (try flag.find("=")).ok() is .Some(at) {
+            value = flag[at + 1..flag.len()].clone()
+            flag = flag[0..at].clone()
+        } else {
+            i += 1
+            if i >= args.len() { fail usage("$flag needs a value") }
+            value = args[i].clone()
+        }
+        match flag {
+            "--brightness" => { c.brightness = .Some(whole_number(flag, value)?) }
+            "--temp" => { c.color_temp = .Some(whole_number(flag, value)?) }
+            "--color" => { c.color = .Some(value) }
+            _ => fail usage("unknown option $flag")
+        }
+        i += 1
+    }
+    if c.is_empty() { fail Error.refused("set needs --brightness, --temp or --color") }
+    c
+}
+
+priv fn expect(args: Vec<str>, count: u64, form: str) fails { Error } {
+    if args.len() != count { fail usage("usage: wyzectl $form") }
+}
+
+/// The change that `on`, `off` or `set ...` asks for. `args` is the noun, the verb, the name, ...
+priv fn change_for(args: Vec<str>, noun: str) -> Change fails { Error } {
+    if args.len() < 3 { fail usage("usage: wyzectl $noun ${if noun == "light" { "get|" } else { "" }}on|off|set NAME") }
+    match args[1] {
+        "on" => {
+            expect(args, 3, "$noun on NAME")?
+            Change { on: .Some(true) }
+        }
+        "off" => {
+            expect(args, 3, "$noun off NAME")?
+            Change { on: .Some(false) }
+        }
+        "set" => parse_change(args.slice(3, args.len()))?
+        _ => fail usage("unknown command $noun ${args[1]}")
+    }
+}
+
+/// Runs one command. `args` is the command line without the program's name.
+pub fn run(all: Vec<str>, mut s: Session) needs { World, std.sys.Stdio } fails { Error, std.sys.IoError, mcp.Error, mcp.stdio.Error } {
+    let json = all.contains("--json")
+    let args = [a.clone() for a in all if a != "--json"]
+    if args.is_empty() { fail usage("no command given") }
+    if args.contains("--help") || args.contains("-h") {
+        std.sys.Stdio.write_out(HELP)?
+        return
+    }
+    match args[0] {
+        "--version" => std.sys.Stdio.write_out("wyzectl $VERSION\n")?
+        "devices" => {
+            expect(args, 1, "devices")?
+            let found = s.account()?.devices
+            show_all(found, [x.line() for x in found], json)?
+        }
+        "lights" => {
+            let state = !args.contains("--no-state")
+            expect(args, if state { 1 } else { 2 }, "lights [--no-state]")?
+            let found = s.lights(state)?
+            show_all(found, [x.line() for x in found], json)?
+        }
+        "groups" => {
+            expect(args, 1, "groups")?
+            let found = groups_of(s.account()?)
+            show_all(found, [x.line() for x in found], json)?
+        }
+        "plugs" => {
+            expect(args, 1, "plugs")?
+            let found = s.plugs()?
+            show_all(found, [x.line() for x in found], json)?
+        }
+        "light" => {
+            let x = if args.len() == 3 && args[1] == "get" { s.light(args[2])? } else {
+                let c = change_for(args, "light")?
+                s.set_light(args[2], c)?
+            }
+            show(x, x.line(), json)?
+        }
+        "group" => {
+            let c = change_for(args, "group")?
+            let found = s.set_group(args[2], c)?
+            show_all(found, [x.line() for x in found], json)?
+        }
+        "plug" => {
+            expect(args, 3, "plug get|on|off NAME")?
+            let x = match args[1] {
+                "get" => s.plug(args[2])?
+                "on" => s.set_plug(args[2], true)?
+                "off" => s.set_plug(args[2], false)?
+                _ => fail usage("unknown command plug ${args[1]}")
+            }
+            show(x, x.line(), json)?
+        }
+        "rename" => {
+            expect(args, 3, "rename NAME NEW_NAME")?
+            let x = s.rename(args[1], args[2])?
+            show(x, x.line(), json)?
+        }
+        "session" => {
+            expect(args, 2, "session check|forget")?
+            match args[1] {
+                "check" => std.sys.Stdio.write_out("session ok (${s.account()?.devices.len()} devices)\n")?
+                "forget" => {
+                    s.forget()?
+                    std.sys.Stdio.write_out("session cache removed\n")?
+                }
+                _ => fail usage("unknown command session ${args[1]}")
+            }
+        }
+        "mcp" => {
+            expect(args, 1, "mcp")?
+            serve(mut s)?
+        }
+        _ => fail usage("unknown command ${args[0]}")
+    }
+}

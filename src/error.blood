@@ -1,0 +1,43 @@
+namespace wyzectl
+
+/// What kind of failure an `Error` is. The program exits 2 for the first two and 1 for the rest.
+@derive(Copy, std.Eq)
+pub enum ErrorKind {
+    /// A request wyzectl refuses before calling Wyze.
+    Refused
+    /// Missing or unusable configuration.
+    Config
+    /// The access token has expired; a refresh or a new login fixes it.
+    Expired
+    /// Wyze answered with an error.
+    Api
+    /// No usable answer from Wyze.
+    Http
+}
+
+pub struct Error {
+    pub kind: ErrorKind
+    pub message: str
+}
+
+pub fn Error.refused(move message: str) -> Error { Error { kind: .Refused, message } }
+pub fn Error.config(move message: str) -> Error { Error { kind: .Config, message } }
+pub fn Error.api(move message: str) -> Error { Error { kind: .Api, message } }
+pub fn Error.http(move message: str) -> Error { Error { kind: .Http, message } }
+
+/// The program's exit status for this error.
+pub fn Error.status(e: Error) -> u8 {
+    match e.kind {
+        .Refused | .Config => 2
+        .Expired | .Api | .Http => 1
+    }
+}
+
+/// One line for people, as the program prints it after `wyzectl: `.
+pub fn Error.line(e: Error) -> str {
+    match e.kind {
+        .Refused | .Config => e.message.clone()
+        .Expired | .Api => "Wyze API error: ${e.message}"
+        .Http => "Wyze request failed: ${e.message}"
+    }
+}

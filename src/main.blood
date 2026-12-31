@@ -1,0 +1,28 @@
+/// wyzectl: Wyze lights and plugs, from the command line and over MCP.
+namespace wyzectl
+
+pub fn main() -> u8 needs { World, std.sys.Stdio } {
+    try {
+        let session = Session.new()
+        run(std.os.args(), mut session)?
+        0
+    } catch {
+        Error { kind, message } => {
+            let e = Error { kind, message }
+            std.sys.Stdio.eprintln("wyzectl: ${e.line()}")
+            e.status()
+        }
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("wyzectl: cannot write to $path")
+            1
+        }
+        mcp.Error { message, .. } => {
+            std.sys.Stdio.eprintln("wyzectl: $message")
+            1
+        }
+        mcp.stdio.Error { message, .. } => {
+            std.sys.Stdio.eprintln("wyzectl: $message")
+            1
+        }
+    }
+}

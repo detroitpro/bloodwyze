@@ -7,17 +7,26 @@ and groups you set up in the Wyze app, and plug on/off (indoor plugs and the out
 sockets). It can rename those and cameras, and list every device on the account. There are no
 camera, lock or other device controls, on purpose.
 
-It is a thin layer over [wyze-sdk](https://github.com/shauntarves/wyze-sdk), which talks to the
-same cloud API the Wyze app uses. That API is not publicly documented, so Wyze can change it at
-any time; when it does, this tool breaks until wyze-sdk catches up.
+It is written in [Blood](https://github.com/anomalyco/blood) and uses the same cloud API as the
+Wyze app, as worked out by [wyze-sdk](https://github.com/shauntarves/wyze-sdk). That API is not
+publicly documented, so Wyze can change it at any time; when it does, this tool breaks until it is
+fixed here.
 
 ## Install
 
+Linux x86-64: download `wyzectl-linux-x86_64` from the
+[latest release](https://github.com/detroitpro/wyze/releases/latest), check it against
+`SHA256SUMS`, make it executable and put it on your `PATH`. It needs `curl`.
+
+From source, with [Blood](https://github.com/anomalyco/blood) and Clang 16+:
+
 ```bash
-uv tool install git+https://github.com/detroitpro/wyze@v0.4.0
+git clone https://github.com/detroitpro/wyze && cd wyze
+blood build -o wyzectl
 ```
 
-Python 3.12-3.14.
+v0.4.0 and older are a Python package: `uv tool install git+https://github.com/detroitpro/wyze@v0.4.0`.
+Both keep the session in the same file, so switching doesn't need a new login.
 
 ## Credentials
 
@@ -29,7 +38,7 @@ then set:
 |---|---|
 | `WYZE_EMAIL`, `WYZE_PASSWORD` | Your Wyze account login |
 | `WYZE_KEY_ID`, `WYZE_API_KEY` | From the developer console (one key per account, valid one year) |
-| `WYZE_TOTP_KEY` | Optional: the authenticator-app secret, if your account uses TOTP two-factor |
+| `WYZE_TOTP_KEY` | Optional: the authenticator-app secret, if your account uses two-factor. Codes by text message aren't supported |
 
 Wyze rate-limits logins, so `wyzectl` caches the session (access and refresh tokens) in
 `$XDG_CACHE_HOME/wyzectl/session.json` (mode `600`; override with `WYZECTL_CACHE`). It refreshes
@@ -77,15 +86,19 @@ Example client config:
 The server needs the same environment variables. Agents can change your lights with it; that's
 the point, and it's also why nothing else is exposed.
 
+## Security
+
+Blood's own TLS is unaudited, so `wyzectl` runs the system's `curl` for every request and hands it
+the request on standard input, where other users of the machine can't read it.
+
 ## Develop
 
 ```bash
-uv sync
-uv run pytest
-uv run ruff check . && uv run ruff format --check .
+blood check && blood lint
+blood test
 ```
 
-Tests run against a fake client; they never touch a real account.
+Tests run against a fake Wyze; they never touch a real account.
 
 ## License
 

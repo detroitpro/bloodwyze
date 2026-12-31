@@ -10,16 +10,22 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.12", "3.13"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      # Reads the version in package.blood.
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: blood build -o wyzectl
+        env:
+          BLOOD_CPU: generic
+      - run: ./wyzectl --version
+      # For trying a change against a real account before it is released.
+      - uses: actions/upload-artifact@v4
         with:
-          python-version: ${{ matrix.python }}
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest -q
+          name: wyzectl
+          path: wyzectl
+          retention-days: 14

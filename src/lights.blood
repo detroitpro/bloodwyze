@@ -1,0 +1,236 @@
+/// Lights: state, on/off, brightness, color temperature, color, and groups of them.
+namespace wyzectl
+
+priv const SV_MESH: str = "5e02224ae0c64d328154737602d28833"
+priv const SV_SET: str = "a8290b86080a481982b97045b8710611"
+
+/// The brightness, temperature and color properties; `P1508` picks which of the last two shows.
+priv const POWER: str = "P3"
+priv const BRIGHTNESS: str = "P1501"
+priv const COLOR_TEMP: str = "P1502"
+priv const COLOR: str = "P1507"
+priv const COLOR_MODE: str = "P1508"
+priv const SECTIONS: str = "P1515"
+/// How many separately colored parts a Light Strip Pro has.
+priv const SECTION_COUNT: u64 = 16
+
+@derive(Copy, std.Eq)
+pub enum LightKind { White, Color, Strip }
+
+pub fn LightKind.name(k: LightKind) -> str {
+    match k {
+        .White => "white"
+        .Color => "color"
+        .Strip => "strip"
+    }
+}
+
+/// What kind of light `model` is, or `.None` when it isn't one.
+pub fn light_kind(model: str) -> Option<LightKind> {
+    match model {
+        "WLPA19" | "HL_HWB2" => .Some(.White)
+        "WLPA19C" | "HL_BR30C" | "HL_A19C2" => .Some(.Color)
+        "HL_LSL" | "HL_LSLP" => .Some(.Strip)
+        _ => .None
+    }
+}
+
+@derive(std.Json)
+pub struct Light {
+    pub name: str
+    pub mac: str
+    pub model: str
+    pub kind: str
+    pub online: bool
+    pub on: Option<bool> = .None
+    pub brightness: Option<i64> = .None
+    pub color_temp: Option<i64> = .None
+    pub color: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Group {
+    pub name: str
+    pub lights: Vec<str>
+}
+
+/// What to change. Setting anything but `on` also turns the light on.
+pub struct Change {
+    pub on: Option<bool> = .None
+    pub brightness: Option<i64> = .None
+    pub color_temp: Option<i64> = .None
+    pub color: Option<str> = .None
+}
+
+priv fn Change.sets_look(c: Change) -> bool {
+    c.brightness.is_some() || c.color_temp.is_some() || c.color.is_some()
+}
+
+pub fn Change.is_empty(c: Change) -> bool { c.on.is_none() && !c.sets_look() }
+
+pub fn is_light(d: Device) -> bool { light_kind(d.model).is_some() }
+
+pub fn lights_of(a: Account) -> Vec<Device> {
+    let found = [d.clone() for d in a.devices if is_light(d)]
+    found.sort_by { a, b => by_name(a, b) }
+    found
+}
+
+priv fn number(properties: Map<str, str>, pid: str) -> Option<i64> {
+    let .Some(text) = properties.get_view(pid) else { return .None }
+    (try std.num.parse_i64(text)).ok()
+}
+
+pub fn light_state(d: Device, properties: Map<str, str>) -> Light {
+    let kind = light_kind(d.model) ?? LightKind.White
+    let color = if kind is .White { Option<str>.None } else { properties.get_cloned(COLOR) }
+    Light {
+        name: d.name.clone()
+        mac: d.mac.clone()
+        model: d.model.clone()
+        kind: kind.name()
+        online: d.online
+        on: properties.get_cloned(POWER).map { move v => v == "1" }
+        brightness: number(properties, BRIGHTNESS)
+        color_temp: number(properties, COLOR_TEMP)
+        color: color.map { move c => std.text.ascii_upper_str(c) }
+    }
+}
+
+priv fn Session.light_states(mut s: Session, devices: Vec<Device>) -> Vec<Light> needs { World } fails { Error } {
+    let properties = s.properties(devices)?
+    [light_state(devices[i], properties[i]) for i in 0..devices.len()]
+}
+
+/// Every light. Without `state` this is one call, and only names and kinds are filled in.
+pub fn Session.lights(mut s: Session, state: bool = true) -> Vec<Light> needs { World } fails { Error } {
+    let found = lights_of(s.account()?)
+    if state { return s.light_states(found)? }
+    [light_state(d, Map.new()) for d in found]
+}
+
+pub fn Session.light(mut s: Session, name: str) -> Light needs { World } fails { Error } {
+    let d = resolve(name, lights_of(s.account()?))?
+    s.light_states([d])?[0].clone()
+}
+
+/// Refuses a change this light can't make, before anything is sent.
+pub fn validate(d: Device, c: Change) fails { Error } {
+    let kind = light_kind(d.model) ?? LightKind.White
+    if c.on == .Some(false) && c.sets_look() {
+        fail Error.refused("turning a light off takes no brightness, temperature or color")
+    }
+    if c.brightness is .Some(b) {
+        if b < 1 || b > 100 { fail Error.refused("brightness is 1-100") }
+    }
+    if c.color_temp is .Some(t) {
+        let low: i64 = if kind is .White { 2700 } else { 1800 }
+        if t < low || t > 6500 { fail Error.refused("${d.name}: color temperature is $low-6500 K") }
+    }
+    if c.color is .Some(color) {
+        if kind is .White { fail Error.refused("${d.name} is a white bulb; it has no color") }
+        let hex = hex_color(color)
+        if hex.len() != 6 || !std.enc.is_lower_hex(std.text.ascii_lower_str(hex)) {
+            fail Error.refused("color is a hex RGB value like ff8800")
+        }
+        if c.color_temp.is_some() { fail Error.refused("set either a color or a color temperature, not both") }
+    }
+}
+
+priv fn hex_color(color: str) -> str {
+    let hex = if color.starts_with("#") { color[1..color.len()].clone() } else { color.clone() }
+    std.text.ascii_upper_str(hex)
+}
+
+/// The call that sets `properties` on a light, each a property id and its value.
+pub fn set_call(d: Device, properties: Vec<(str, str)>) -> Call {
+    let list = ""
+    for p in properties {
+        let one = std.bytes.Bytes.new()
+        push_field(mut one, "pid", p.0)
+        push_field(mut one, "pvalue", p.1)
+        if !list.is_empty() { list.push(",") }
+        list.push(object(one))
+    }
+    if light_kind(d.model) == .Some(.White) {
+        let fields = device_fields(d)
+        fields.push_str(",\"property_list\":[$list]")
+        return Call { path: "/app/v2/device/set_property_list", sv: SV_SET, fields }
+    }
+    // Color bulbs and strips are "mesh" lights, which take their properties as an action.
+    let target = std.bytes.Bytes.new()
+    push_field(mut target, "mac", d.mac)
+    target.push_str(",\"plist\":[$list]")
+    let action = std.bytes.Bytes.new()
+    push_field(mut action, "instance_id", d.mac)
+    push_field(mut action, "provider_key", d.model)
+    push_field(mut action, "action_key", "set_mesh_property")
+    action.push_str(",\"action_params\":{\"list\":[${object(target)}]}")
+    let fields = std.bytes.Bytes.new()
+    fields.push_str("\"action_list\":[${object(action)}]")
+    Call { path: "/app/v2/auto/run_action_list", sv: SV_MESH, fields }
+}
+
+/// The calls that make change `c` on `d`, in order.
+pub fn change_calls(d: Device, c: Change) -> Vec<Call> {
+    if c.on == .Some(false) { return [set_call(d, [(POWER, "0")])] }
+    let calls: Vec<Call> = []
+    if !c.is_empty() { calls.push(set_call(d, [(POWER, "1")])) }
+    let strip = light_kind(d.model) == .Some(.Strip)
+    if c.brightness is .Some(b) { calls.push(set_call(d, [(BRIGHTNESS, "$b")])) }
+    if c.color_temp is .Some(t) {
+        let set: Vec<(str, str)> = [(COLOR_TEMP, "$t")]
+        if strip { set.push((COLOR_MODE, "2")) }
+        calls.push(set_call(d, set))
+    }
+    if c.color is .Some(color) {
+        let hex = hex_color(color)
+        let set: Vec<(str, str)> = [(COLOR, hex.clone())]
+        if strip { set.push((COLOR_MODE, "1")) }
+        if d.model == "HL_LSLP" {
+            let parts: Vec<str> = Vec.filled(SECTION_COUNT, "00$hex")
+            set.push((SECTIONS, std.text.join(parts, "#")))
+        }
+        calls.push(set_call(d, set))
+    }
+    calls
+}
+
+/// Changes one light and returns its state afterwards.
+pub fn Session.set_light(mut s: Session, name: str, c: Change) -> Light needs { World } fails { Error } {
+    let d = resolve(name, lights_of(s.account()?))?
+    validate(d, c)?
+    let _ = s.call(change_calls(d, c))?
+    s.light_states([d])?[0].clone()
+}
+
+/// The app's groups that have lights in them.
+pub fn groups_of(a: Account) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    for r in a.rooms {
+        let names = [d.name.clone() for d in a.devices if is_light(d) && r.macs.contains(d.mac)]
+        names.sort()
+        if names.len() > 0 { groups.push(Group { name: r.name.clone(), lights: names }) }
+    }
+    groups.sort_by { a, b => std.text.lower(a.name).cmp(std.text.lower(b.name)) }
+    groups
+}
+
+/// Changes every light in a group. Nothing is sent unless every one of them can make the change.
+pub fn Session.set_group(mut s: Session, name: str, c: Change) -> Vec<Light> needs { World } fails { Error } {
+    let account = s.account()?
+    let rooms = [Device { name: g.name.clone(), r#type: "", model: "", mac: "", online: true } for g in groups_of(account)]
+    let room = resolve(name, rooms)?
+    let macs: Vec<str> = []
+    for r in account.rooms {
+        if r.name == room.name { for m in r.macs { macs.push(m.clone()) } }
+    }
+    let members = [d.clone() for d in lights_of(account) if macs.contains(d.mac)]
+    for d in members { validate(d, c)? }
+    let calls: Vec<Call> = []
+    for d in members {
+        for call in move change_calls(d, c) { calls.push(move call) }
+    }
+    let _ = s.call(calls)?
+    s.light_states(members)?
+}

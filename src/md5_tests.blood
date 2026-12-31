@@ -1,0 +1,8 @@
+namespace wyzectl.md5
+
+test "matches reference digests around the block edges" {
+    assert hex("") == "d41d8cd98f00b204e9800998ecf8427e"
+    assert hex("abc") == "900150983cd24fb0d6963f7d28e17f72"
+    assert hex(Vec.filled<u8>(56, 0x61)) == "3b0c8ac703f828b04c6c197006d17218"
+    assert hex(Vec.filled<u8>(64, 0x62)) == "0b649bcb5a82868817fec9a6e709d233"
+}

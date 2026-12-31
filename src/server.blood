@@ -1,0 +1,124 @@
+/// The MCP server: the same light and plug controls as the command line, on stdio.
+///
+/// No camera or lock controls; a camera can only be renamed.
+namespace wyzectl
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct NameArgs { pub name: str }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct PlugArgs { pub name: str, pub on: bool }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct RenameArgs { pub name: str, pub new_name: str }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct LightArgs {
+    pub name: str
+    pub on: Option<bool> = .None
+    pub brightness: Option<i64> = .None
+    pub color_temp: Option<i64> = .None
+    pub color: Option<str> = .None
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct GroupArgs {
+    pub group: str
+    pub on: Option<bool> = .None
+    pub brightness: Option<i64> = .None
+    pub color_temp: Option<i64> = .None
+    pub color: Option<str> = .None
+}
+
+priv const CHANGE_SCHEMA: str = r#""on":{"type":["boolean","null"]},"brightness":{"type":["integer","null"]},"color_temp":{"type":["integer","null"]},"color":{"type":["string","null"]}"#
+
+priv fn tool(move name: str, move about: str, properties: str, required: str) -> mcp.Tool fails { mcp.Error } {
+    let schema = mcp.Schema.parse("{\"type\":\"object\",\"properties\":{$properties},\"required\":[$required]}")?
+    mcp.Tool.new(move name, move about, move schema)
+}
+
+/// The tools, under the names and arguments they have always had.
+pub fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
+    let name = r#""name":{"type":"string"}"#
+    [
+        tool("list_plugs", "All Wyze plugs with on/off state. outdoor: true for the outdoor plug's sockets.", "", "")?,
+        tool("get_plug", "One plug's current state. name: the plug's name (exact, or a unique part of it).", name, "\"name\"")?,
+        tool("set_plug", "Turn a plug on or off. Returns the state after the change.", "$name,\"on\":{\"type\":\"boolean\"}", "\"name\",\"on\"")?,
+        tool(
+            "rename_device",
+            "Rename a light, plug or camera, as in the Wyze app. Other devices are refused.\n\nname: its current name in full (no partial match), or its MAC. new_name must not be in use. Voice assistants and scripts that use the old name need updating.",
+            "$name,\"new_name\":{\"type\":\"string\"}",
+            "\"name\",\"new_name\"",
+        )?,
+        tool("list_devices", "Every device on the Wyze account: name, type, model, online. Read-only.", "", "")?,
+        tool(
+            "list_lights",
+            "All Wyze lights with their state: on, brightness (1-100), color_temp (K), color (hex).\n\nkind is \"white\" (temperature 2700-6500 K only), \"color\" or \"strip\" (1800-6500 K, or a color).",
+            "",
+            "",
+        )?,
+        tool("list_groups", "Rooms/groups from the Wyze app, with the lights in each.", "", "")?,
+        tool("get_light", "One light's current state. name: the light's name (exact, or a unique part of it).", name, "\"name\"")?,
+        tool(
+            "set_light",
+            "Change one light. Setting brightness, color_temp or color also turns it on.\n\non: true/false. brightness: 1-100. color_temp: Kelvin (white bulbs 2700-6500, color bulbs and strips 1800-6500). color: hex like \"ff8800\" (color bulbs and strips only). Give either color or color_temp, not both. Returns the state after the change.",
+            "$name,$CHANGE_SCHEMA",
+            "\"name\"",
+        )?,
+        tool("set_group", "Change every light in a Wyze room/group, same arguments as set_light.", "\"group\":{\"type\":\"string\"},$CHANGE_SCHEMA", "\"group\"")?,
+    ]
+}
+
+/// Runs one tool and returns its result as JSON.
+priv fn answer(call: mcp.Tool.Call, mut s: Session) -> str needs { World } fails { Error, std.json.Bad } {
+    match call.name {
+        "list_plugs" => std.json.encode_pretty(s.plugs()?)
+        "get_plug" => std.json.encode_pretty(s.plug(call.decode<NameArgs>()?.name)?)
+        "set_plug" => {
+            let a = call.decode<PlugArgs>()?
+            std.json.encode_pretty(s.set_plug(a.name, a.on)?)
+        }
+        "rename_device" => {
+            let a = call.decode<RenameArgs>()?
+            std.json.encode_pretty(s.rename(a.name, a.new_name)?)
+        }
+        "list_devices" => std.json.encode_pretty(s.account()?.devices)
+        "list_lights" => std.json.encode_pretty(s.lights()?)
+        "list_groups" => std.json.encode_pretty(groups_of(s.account()?))
+        "get_light" => std.json.encode_pretty(s.light(call.decode<NameArgs>()?.name)?)
+        "set_light" => {
+            let a = call.decode<LightArgs>()?
+            let c = Change { on: a.on, brightness: a.brightness, color_temp: a.color_temp, color: a.color.clone() }
+            std.json.encode_pretty(s.set_light(a.name, c)?)
+        }
+        "set_group" => {
+            let a = call.decode<GroupArgs>()?
+            let c = Change { on: a.on, brightness: a.brightness, color_temp: a.color_temp, color: a.color.clone() }
+            std.json.encode_pretty(s.set_group(a.group, c)?)
+        }
+        _ => fail Error.refused("unknown tool ${call.name}")
+    }
+}
+
+/// Serves MCP on stdio until the client hangs up.
+pub fn serve(mut s: Session) needs { World, std.sys.Stdio } fails { mcp.Error, mcp.stdio.Error } {
+    let catalog = mcp.Catalog.new(tools: tools()?)?
+    let session = mcp.Session.new(mcp.Session.Config.new("wyze", VERSION.clone()), move catalog)?
+    let runner = mcp.stdio.Runner.new()
+    while runner.next(mut session)? is .Some(event) {
+        if move event is .CallTool(call) {
+            let result = try {
+                mcp.Tool.Result.text(answer(call, mut s)?)
+            } catch {
+                Error { message, .. } => mcp.Tool.Result.error(message.clone())
+                bad => mcp.Tool.Result.error("invalid arguments for ${call.name}: ${bad.format()}")
+            }
+            let _ = session.reply_tool(call.id, move result)
+        }
+    }
+}

@@ -1,0 +1,104 @@
+/// Plugs: state and on/off, and renaming. No timers, away mode or usage records.
+namespace wyzectl
+
+priv const SV_SET_ONE: str = "44b6d5640c4d4978baba65c8ab9a6d6e"
+priv const SV_SET_INFO: str = "e8e1db44128f4e31a2047a8f5f80b2bd"
+/// Our own sanity limit for a name; Wyze's isn't documented.
+priv const MAX_NAME: u64 = 64
+
+@derive(std.Json)
+pub struct Plug {
+    pub name: str
+    pub mac: str
+    pub model: str
+    pub outdoor: bool
+    pub online: bool
+    pub on: Option<bool> = .None
+}
+
+pub fn is_outdoor(model: str) -> bool { model == "WLPPO" || model == "WLPPO-SUB" }
+
+pub fn is_plug(d: Device) -> bool { d.model == "WLPP1" || d.model == "WLPP1CFH" || is_outdoor(d.model) }
+
+pub fn plugs_of(a: Account) -> Vec<Device> {
+    let found = [d.clone() for d in a.devices if is_plug(d)]
+    found.sort_by { a, b => by_name(a, b) }
+    found
+}
+
+priv fn Session.plug_states(mut s: Session, devices: Vec<Device>) -> Vec<Plug> needs { World } fails { Error } {
+    let properties = s.properties(devices)?
+    let plugs: Vec<Plug> = []
+    for i in 0..devices.len() {
+        let d = devices[i]
+        plugs.push(Plug {
+            name: d.name.clone()
+            mac: d.mac.clone()
+            model: d.model.clone()
+            outdoor: is_outdoor(d.model)
+            online: d.online
+            on: properties[i].get_cloned("P3").map { move v => v == "1" }
+        })
+    }
+    plugs
+}
+
+pub fn Session.plugs(mut s: Session) -> Vec<Plug> needs { World } fails { Error } {
+    s.plug_states(plugs_of(s.account()?))?
+}
+
+pub fn Session.plug(mut s: Session, name: str) -> Plug needs { World } fails { Error } {
+    let d = resolve(name, plugs_of(s.account()?))?
+    s.plug_states([d])?[0].clone()
+}
+
+pub fn Session.set_plug(mut s: Session, name: str, on: bool) -> Plug needs { World } fails { Error } {
+    let d = resolve(name, plugs_of(s.account()?))?
+    let fields = device_fields(d)
+    push_field(mut fields, "pid", "P3")
+    push_field(mut fields, "pvalue", if on { "1" } else { "0" })
+    let _ = s.call([Call { path: "/app/v2/device/set_property", sv: SV_SET_ONE, fields }])?
+    s.plug_states([d])?[0].clone()
+}
+
+/// Renames the light, plug or camera called `name` (its full name or MAC), as in the Wyze app.
+/// Locks and everything else are refused.
+///
+/// Wyze answers SUCCESS even to a field it ignores (`nickname`, the name it uses when reading), so
+/// the new name is always read back.
+pub fn Session.rename(mut s: Session, name: str, new_name: str) -> Device needs { World } fails { Error } {
+    let new = new_name.trim()
+    let length: u64 = 0
+    for c in new.chars() {
+        let code: u32 = c
+        if code < 0x20 || (code >= 0x7f && code < 0xa0) { length = MAX_NAME }
+        length += 1
+    }
+    if length == 0 || length > MAX_NAME { fail Error.refused("a name is 1-$MAX_NAME printable characters") }
+
+    let devices = s.account()?.devices
+    // No partial matches here: a rename that hits the wrong device is confusing to undo.
+    let raw = name.trim()
+    let found = [d.clone() for d in devices if same_name(d.name, raw) || same_name(d.mac, raw)]
+    if found.is_empty() { fail Error.refused("no device is called exactly '$name'") }
+    let d = resolve(name, found)?
+    if !(is_light(d) || is_plug(d) || d.r#type == "Camera") {
+        fail Error.refused("${d.name} is not a light, plug or camera; rename it in the Wyze app")
+    }
+    for other in devices {
+        if other.mac != d.mac && same_name(other.name, new) {
+            fail Error.refused("another device is already called '$new'")
+        }
+    }
+
+    let fields = device_fields(d)
+    push_field(mut fields, "device_nickname", new)
+    let _ = s.call([Call { path: "/app/device/set_device_info", sv: SV_SET_INFO, fields }])?
+    for wait in 0..3i64 {
+        std.sys.Clock.sleep(std.time.seconds(wait))
+        for after in s.account()?.devices {
+            if after.mac == d.mac && after.name == new { return after.clone() }
+        }
+    }
+    fail Error.api("Wyze accepted the rename but still shows '${d.name}'")
+}
