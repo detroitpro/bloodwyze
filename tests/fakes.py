@@ -177,6 +177,13 @@ class FakeClient:
             product=SimpleNamespace(model="HL_CAM4"),
             is_online=True,
         )
+        self.lock = SimpleNamespace(
+            nickname="Front Lock",
+            mac="DDDD00000001",
+            type="Lock",
+            product=SimpleNamespace(model="YD.LO1"),
+            is_online=True,
+        )
 
     def check(self):
         if self.expired:
@@ -190,7 +197,7 @@ class FakeClient:
 
     def devices_list(self):
         self.check()
-        return [*self.bulbs_data, *self.plugs_data, self.camera]
+        return [*self.bulbs_data, *self.plugs_data, self.camera, self.lock]
 
     def _api_client(self):
         client = self

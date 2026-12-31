@@ -4,8 +4,8 @@ Control Wyze lights and plugs from the command line, or from an AI agent over MC
 
 `wyzectl` covers **lights and plugs**: Wyze bulbs (white and color) and light strips, the rooms
 and groups you set up in the Wyze app, and plug on/off (indoor plugs and the outdoor plug's
-sockets), and renaming either. It can also list every device on the account, read-only. There are
-no camera, lock or other device controls, on purpose.
+sockets). It can rename those and cameras, and list every device on the account. There are no
+camera, lock or other device controls, on purpose.
 
 It is a thin layer over [wyze-sdk](https://github.com/shauntarves/wyze-sdk), which talks to the
 same cloud API the Wyze app uses. That API is not publicly documented, so Wyze can change it at
@@ -14,7 +14,7 @@ any time; when it does, this tool breaks until wyze-sdk catches up.
 ## Install
 
 ```bash
-uv tool install git+https://github.com/detroitpro/wyze@v0.3.0
+uv tool install git+https://github.com/detroitpro/wyze@v0.4.0
 ```
 
 Python 3.12-3.14.
@@ -48,7 +48,7 @@ wyzectl light set "Office Strip" --color ff8800
 wyzectl group off "Living Room"
 wyzectl plugs                                     # plugs with on/off state
 wyzectl plug on "Chair Light"
-wyzectl rename "Wyze Bulb 5" "Hallway Light"       # a light or plug, as in the Wyze app
+wyzectl rename "Wyze Bulb 5" "Hallway Light"       # a light, plug or camera
 wyzectl --json lights
 wyzectl session check                             # is the login working?
 ```

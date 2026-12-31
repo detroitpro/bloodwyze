@@ -54,6 +54,11 @@ account:
   device or detail changed. Not yet verified: white bulbs, plugs.
 - Color Bulb v2 (`HL_A19C2`): on, brightness, color and color temperature verified live the same day.
 
+## v0.4.0
+
+- `rename` also takes cameras (device type `Camera`), at the owner's request. Only the name; there are
+  still no camera controls. Not yet verified on a real camera.
+
 ## Later
 
 - Scenes (save and restore the state of a group).
