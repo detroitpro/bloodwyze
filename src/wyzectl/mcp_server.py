@@ -1,6 +1,6 @@
 """MCP server (stdio) exposing the same light and plug controls as the CLI.
 
-No camera or lock tools.
+No camera or lock controls; a camera can only be renamed.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def set_plug(name: str, on: bool) -> dict:
 
 @mcp.tool()
 def rename_device(name: str, new_name: str) -> dict:
-    """Rename a light or plug, as in the Wyze app. Other devices are refused.
+    """Rename a light, plug or camera, as in the Wyze app. Other devices are refused.
 
     name: its current name in full (no partial match), or its MAC. new_name must not be in use.
     Voice assistants and scripts that use the old name need updating.

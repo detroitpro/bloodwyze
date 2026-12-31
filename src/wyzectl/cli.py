@@ -9,7 +9,7 @@
   wyzectl group on|off|set GROUP ...      same, for every light in a group
   wyzectl plugs                           plugs with on/off state
   wyzectl plug get|on|off NAME
-  wyzectl rename NAME NEW_NAME            rename a light or plug (NAME in full)
+  wyzectl rename NAME NEW_NAME            rename a light, plug or camera (full NAME)
   wyzectl session check | forget
   wyzectl mcp                             MCP server on stdio
 

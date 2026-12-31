@@ -41,6 +41,13 @@ def test_rename_plug_and_by_mac(session):
     assert rename(session, "cccc00000001", "Chair Light").name == "Chair Light"
 
 
+def test_rename_camera_changes_only_its_name(session, client):
+    before = names(session)
+    assert rename(session, "Front Door", "Porch Cam").type == "Camera"
+    assert names(session) == before | {"BBBB00000001": "Porch Cam"}
+    assert [path for path, _ in client.calls] == ["/app/device/set_device_info"]
+
+
 def test_change_only_the_case(session):
     assert rename(session, "Office Strip", "office strip").name == "office strip"
 
@@ -59,7 +66,7 @@ def test_names_that_differ_only_by_case(tmp_path):
 @pytest.mark.parametrize(
     ("name", "new", "error"),
     [
-        ("Front Door", "Side Door", "not a light or plug"),
+        ("Front Lock", "Side Lock", "not a light, plug or camera"),
         ("office", "Desk", "called exactly"),
         ("Office Strip", "chair light", "already called"),
         ("Office Strip", "front door", "already called"),

@@ -17,7 +17,7 @@ Read [docs/plan.md](docs/plan.md) before non-trivial work.
 | `src/wyzectl/session.py` | Credentials from the environment, the cached session (0600 file), refresh on expiry (code 2001), login fallback |
 | `src/wyzectl/lights.py` | Device list (read-only), lights, groups, validation, name matching |
 | `src/wyzectl/plugs.py` | Plugs: list with state, on/off |
-| `src/wyzectl/rename.py` | Rename a light or plug (a call wyze-sdk doesn't have) |
+| `src/wyzectl/rename.py` | Rename a light, plug or camera (a call wyze-sdk doesn't have) |
 | `src/wyzectl/cli.py` | argparse CLI over `lights.py` |
 | `src/wyzectl/mcp_server.py` | FastMCP server (stdio) over the same functions |
 | `tests/fakes.py` | Fake wyze-sdk client. Made-up names and MACs only |
@@ -34,7 +34,7 @@ uv run wyzectl --help
 ## Rules
 
 - **Lights and plugs only.** wyzectl changes lights (bulbs, strips, groups of them), turns plugs
-  on and off, and renames both, nothing else. Cameras, locks, thermostats, vacuums and sensors show up in
+  on and off, and renames lights, plugs and cameras (the name only), nothing else. Cameras, locks, thermostats, vacuums and sensors show up in
   `devices` and nowhere else. Don't add controls for them without an issue that says so and the
   owner's agreement; a camera or lock control is a security decision, not a feature.
 - **You have no Wyze account, and you don't need one.** Everything is built and tested against
