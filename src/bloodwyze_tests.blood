@@ -1,4 +1,4 @@
-namespace wyzectl
+namespace bloodwyze
 
 test "lights have a state, a kind and trimmed names, in order" {
     provide { Fake } {
@@ -258,7 +258,7 @@ test "curl gets its orders on stdin, quoted, over HTTPS only" {
     assert config.contains("url = \"https://x.example/a\"\nheader = \"k: v\"\ndata-raw = \"{\\\"p\\\":\\\"a\\\\\\\\b\\\"}\"\n")
     assert config.contains("proto = \"=https\"\n")
     assert config.split("next\n").len() == 2
-    let replies = curl_replies("{\"a\":1}\n#wyzectl-status 200\n\n#wyzectl-status 500\n")
+    let replies = curl_replies("{\"a\":1}\n#bloodwyze-status 200\n\n#bloodwyze-status 500\n")
     assert replies.len() == 2
     assert replies[0].body == "{\"a\":1}" && replies[0].status == 200
     assert replies[1].body == "" && replies[1].status == 500

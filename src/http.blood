@@ -1,6 +1,6 @@
 /// HTTPS, through the system's `curl`. Blood's own TLS is unaudited, and these requests carry the
 /// login of a whole Wyze account, so the encryption is left to a program that has been reviewed.
-namespace wyzectl
+namespace bloodwyze
 
 /// One POST with a JSON body.
 pub struct Request {
@@ -22,7 +22,7 @@ pub service Http default Http.Curl {
 }
 
 /// Ends each reply in curl's output, before the status. Wyze's JSON never holds a raw newline.
-priv const MARK: str = "\n#wyzectl-status "
+priv const MARK: str = "\n#bloodwyze-status "
 
 /// Puts `value` in a curl config file as a quoted string.
 priv fn push_option(mut config: str, name: str, value: str) {

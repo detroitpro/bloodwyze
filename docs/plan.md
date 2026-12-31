@@ -25,7 +25,7 @@ account:
 
 1. **Light strips.** Color and temperature go through wyze-sdk's mesh path; check a strip really
    changes.
-2. **Color Bulb v2 (`HL_A19C2`).** wyze-sdk 2.3.9 doesn't list it; wyzectl registers it as a mesh
+2. **Color Bulb v2 (`HL_A19C2`).** wyze-sdk 2.3.9 doesn't list it; bloodwyze registers it as a mesh
    bulb (same family as BR30). Check on/off, brightness and color actually take effect.
 
 ## Verified against a real account (v0.1.0, 2026-10-20)
@@ -61,7 +61,8 @@ account:
 
 ## v0.5.0: rewritten in Blood
 
-The owner asked for it. Same commands, output, MCP tools and session file as v0.4.0. Both versions ran
+The owner asked for it, and for the new name: the project and program were `wyze` and `wyzectl` until
+then. Same commands, output, MCP tools and session file as v0.4.0. Both versions ran
 105 command lines and 20 MCP calls against one fake Wyze; output, exit codes and what they send match,
 except:
 
@@ -78,4 +79,4 @@ HTTPS goes through `curl`, because Blood's TLS is unaudited. MD5 is ours (`src/m
 
 - Scenes (save and restore the state of a group).
 - Effects on light strips (see `set_effect` in wyze-sdk).
-- A smoke test the owner can run read-only (`wyzectl --json lights`, redacted).
+- A smoke test the owner can run read-only (`bloodwyze --json lights`, redacted).

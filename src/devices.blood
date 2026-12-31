@@ -1,5 +1,5 @@
 /// The account's devices: what the list says, and finding one by name.
-namespace wyzectl
+namespace bloodwyze
 
 priv const SV_LIST: str = "c417b62d72ee44bf933054bdca183e77"
 priv const SV_PROPERTIES: str = "1df2807c63254e16a06213323fe8dec8"

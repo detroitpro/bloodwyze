@@ -1,5 +1,5 @@
 /// Plugs: state and on/off, and renaming. No timers, away mode or usage records.
-namespace wyzectl
+namespace bloodwyze
 
 priv const SV_SET_ONE: str = "44b6d5640c4d4978baba65c8ab9a6d6e"
 priv const SV_SET_INFO: str = "e8e1db44128f4e31a2047a8f5f80b2bd"

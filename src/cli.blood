@@ -1,23 +1,23 @@
 /// The command line.
-namespace wyzectl
+namespace bloodwyze
 
 pub const VERSION: str = "0.5.0"
 
 priv const HELP: str = """
-wyzectl: Wyze lights and plugs from the command line.
+bloodwyze: Wyze lights and plugs from the command line.
 
-  wyzectl devices                         every device on the account (read-only)
-  wyzectl lights [--no-state]             lights with their current state
-  wyzectl groups                          rooms/groups from the Wyze app (lights only)
-  wyzectl light get NAME
-  wyzectl light on NAME | off NAME
-  wyzectl light set NAME [--brightness 1-100] [--temp KELVIN] [--color RRGGBB]
-  wyzectl group on|off|set GROUP ...      same, for every light in a group
-  wyzectl plugs                           plugs with on/off state
-  wyzectl plug get|on|off NAME
-  wyzectl rename NAME NEW_NAME            rename a light, plug or camera (full NAME)
-  wyzectl session check | forget
-  wyzectl mcp                             MCP server on stdio
+  bloodwyze devices                         every device on the account (read-only)
+  bloodwyze lights [--no-state]             lights with their current state
+  bloodwyze groups                          rooms/groups from the Wyze app (lights only)
+  bloodwyze light get NAME
+  bloodwyze light on NAME | off NAME
+  bloodwyze light set NAME [--brightness 1-100] [--temp KELVIN] [--color RRGGBB]
+  bloodwyze group on|off|set GROUP ...      same, for every light in a group
+  bloodwyze plugs                           plugs with on/off state
+  bloodwyze plug get|on|off NAME
+  bloodwyze rename NAME NEW_NAME            rename a light, plug or camera (full NAME)
+  bloodwyze session check | forget
+  bloodwyze mcp                             MCP server on stdio
 
   --json                                  JSON output
   --version, --help
@@ -77,7 +77,7 @@ priv fn show_all<T: std.Json>(xs: Vec<T>, lines: Vec<str>, json: bool) needs { s
     }
 }
 
-priv fn usage(move message: str) -> Error { Error.refused("$message (see wyzectl --help)") }
+priv fn usage(move message: str) -> Error { Error.refused("$message (see bloodwyze --help)") }
 
 priv fn whole_number(flag: str, text: str) -> i64 fails { Error } {
     std.num.parse_i64(text) catch { _ => fail usage("$flag takes a whole number, not '$text'") }
@@ -111,12 +111,12 @@ pub fn parse_change(args: Vec<str>) -> Change fails { Error } {
 }
 
 priv fn expect(args: Vec<str>, count: u64, form: str) fails { Error } {
-    if args.len() != count { fail usage("usage: wyzectl $form") }
+    if args.len() != count { fail usage("usage: bloodwyze $form") }
 }
 
 /// The change that `on`, `off` or `set ...` asks for. `args` is the noun, the verb, the name, ...
 priv fn change_for(args: Vec<str>, noun: str) -> Change fails { Error } {
-    if args.len() < 3 { fail usage("usage: wyzectl $noun ${if noun == "light" { "get|" } else { "" }}on|off|set NAME") }
+    if args.len() < 3 { fail usage("usage: bloodwyze $noun ${if noun == "light" { "get|" } else { "" }}on|off|set NAME") }
     match args[1] {
         "on" => {
             expect(args, 3, "$noun on NAME")?
@@ -141,7 +141,7 @@ pub fn run(all: Vec<str>, mut s: Session) needs { World, std.sys.Stdio } fails {
         return
     }
     match args[0] {
-        "--version" => std.sys.Stdio.write_out("wyzectl $VERSION\n")?
+        "--version" => std.sys.Stdio.write_out("bloodwyze $VERSION\n")?
         "devices" => {
             expect(args, 1, "devices")?
             let found = s.account()?.devices

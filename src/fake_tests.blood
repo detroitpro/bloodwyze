@@ -2,7 +2,7 @@
 ///
 /// It keeps its state in the test's in-memory files: `/log` has every request that isn't a read,
 /// and a file named `/expired`, `/dead`, `/ignore`, `/totp` or `/down` switches a failure on.
-namespace wyzectl
+namespace bloodwyze
 
 priv const DEVICES: str = r#"{"nickname":"Living Room Lamp ","mac":"AAAA00000001","product_type":"MeshLight","product_model":"WLPA19C","conn_state":1,"conn_state_ts":5},{"nickname":"Hall","mac":"AAAA00000002","product_type":"Light","product_model":"HL_HWB2","conn_state":1,"conn_state_ts":5},{"nickname":"hall","mac":"AAAA00000006","product_type":"Light","product_model":"WLPA19","conn_state":0,"conn_state_ts":5},{"nickname":"OFFICE","mac":"AAAA00000003","product_type":"MeshLight","product_model":"HL_LSL","conn_state":1,"conn_state_ts":5},{"nickname":"Pro Strip","mac":"AAAA00000004","product_type":"MeshLight","product_model":"HL_LSLP","device_params":{"P5":1}},{"nickname":"Chair Light","mac":"CCCC00000001","product_type":"Plug","product_model":"WLPP1CFH","conn_state":1,"conn_state_ts":5},{"nickname":"Patio Socket 1","mac":"CCCC00000003","product_type":"OutdoorPlug","product_model":"WLPPO-SUB","conn_state":0,"conn_state_ts":5},{"nickname":"Front Door","mac":"BBBB00000001","product_type":"Camera","product_model":"HL_CAM4","conn_state":1,"conn_state_ts":5},{"nickname":"Front Lock","mac":"DDDD00000001","product_type":"Lock","product_model":"YD.LO1","device_params":{"onoff_line":1}}"#
 priv const ROOMS: str = r#"{"group_name":"Living","device_list":[{"device_mac":"AAAA00000001"},{"device_mac":"AAAA00000002"},{"device_mac":"BBBB00000001"}]},{"group_name":"Cams","device_list":[{"device_mac":"BBBB00000001"}]}"#

@@ -19,13 +19,13 @@ jobs:
       - run: blood check
       - run: blood lint
       - run: blood test
-      - run: blood build -o wyzectl
+      - run: blood build -o bloodwyze
         env:
           BLOOD_CPU: generic
-      - run: ./wyzectl --version
+      - run: ./bloodwyze --version
       # For trying a change against a real account before it is released.
       - uses: actions/upload-artifact@v4
         with:
-          name: wyzectl
-          path: wyzectl
+          name: bloodwyze
+          path: bloodwyze
           retention-days: 14

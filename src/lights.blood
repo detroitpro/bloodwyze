@@ -1,5 +1,5 @@
 /// Lights: state, on/off, brightness, color temperature, color, and groups of them.
-namespace wyzectl
+namespace bloodwyze
 
 priv const SV_MESH: str = "5e02224ae0c64d328154737602d28833"
 priv const SV_SET: str = "a8290b86080a481982b97045b8710611"

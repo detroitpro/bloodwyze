@@ -1,7 +1,7 @@
 /// The MCP server: the same light and plug controls as the command line, on stdio.
 ///
 /// No camera or lock controls; a camera can only be renamed.
-namespace wyzectl
+namespace bloodwyze
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)

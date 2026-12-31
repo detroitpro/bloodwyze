@@ -1,9 +1,9 @@
-namespace wyzectl
+namespace bloodwyze
 
 /// What kind of failure an `Error` is. The program exits 2 for the first two and 1 for the rest.
 @derive(Copy, std.Eq)
 pub enum ErrorKind {
-    /// A request wyzectl refuses before calling Wyze.
+    /// A request bloodwyze refuses before calling Wyze.
     Refused
     /// Missing or unusable configuration.
     Config
@@ -33,7 +33,7 @@ pub fn Error.status(e: Error) -> u8 {
     }
 }
 
-/// One line for people, as the program prints it after `wyzectl: `.
+/// One line for people, as the program prints it after `bloodwyze: `.
 pub fn Error.line(e: Error) -> str {
     match e.kind {
         .Refused | .Config => e.message.clone()

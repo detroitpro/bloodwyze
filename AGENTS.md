@@ -1,8 +1,9 @@
-# wyze: agent operating manual
+# bloodwyze: agent operating manual
 
-`wyzectl` controls Wyze lights and plugs from the command line and over MCP. It is written in
+`bloodwyze` controls Wyze lights and plugs from the command line and over MCP. It is written in
 [Blood](https://github.com/anomalyco/blood) and speaks the cloud API the Wyze app uses, which
-[wyze-sdk](https://github.com/shauntarves/wyze-sdk) reverse-engineered. heka uses it so its agents
+[wyze-sdk](https://github.com/shauntarves/wyze-sdk) reverse-engineered. Up to v0.4.0 it was `wyzectl`, in Python; the session file
+and `WYZECTL_CACHE` keep that name so nobody has to log in again. heka uses it so its agents
 can turn lights on and off, dim them and change their color, and switch plugs.
 
 This repository is **public**. Everything in it, including issues, PRs, commit messages and test
@@ -32,19 +33,19 @@ The language guide ships with it: `~/.blood/toolchains/vX.Y.Z/share/skill/SKILL.
 
 ```bash
 blood check && blood lint && blood test     # the PR gate; lint may leave advice
-blood build -o wyzectl                      # the program, about 1 MB
-./wyzectl --help
+blood build -o bloodwyze                      # the program, about 1 MB
+./bloodwyze --help
 ```
 
 ## Rules
 
-- **Lights and plugs only.** wyzectl changes lights (bulbs, strips, groups of them), turns plugs
+- **Lights and plugs only.** bloodwyze changes lights (bulbs, strips, groups of them), turns plugs
   on and off, and renames lights, plugs and cameras (the name only), nothing else. Cameras, locks,
   thermostats, vacuums and sensors show up in `devices` and nowhere else. Don't add controls for them without an issue that says so and the
   owner's agreement; a camera or lock control is a security decision, not a feature.
 - **You have no Wyze account, and you don't need one.** Everything is built and tested against
   `src/fake_tests.blood`. Anything that needs a real account (checking a payload shape, a new device
-  model) is a request to the owner: say exactly which read-only `wyzectl` commands to run, and
+  model) is a request to the owner: say exactly which read-only `bloodwyze` commands to run, and
   ask for the output with names and MACs redacted.
 - **Never log, print or commit a credential or token.** That includes the session cache, API
   key, key ID, password, TOTP secret, and raw auth responses. Requests go to `curl` on its standard
@@ -62,7 +63,7 @@ blood build -o wyzectl                      # the program, about 1 MB
 
 ## Workflow
 
-Work happens in GitHub issues and pull requests on `detroitpro/wyze`. One issue per bug or
+Work happens in GitHub issues and pull requests on `detroitpro/bloodwyze`. One issue per bug or
 feature; the PR closes it. CI (`.github/workflows/ci.yml`) must be green before merge. Releases
 are tags `vX.Y.Z` with the version bumped in `package.blood` and `src/cli.blood`; pushing one builds
 the Linux program and attaches it to the release (`.github/workflows/release.yml`).

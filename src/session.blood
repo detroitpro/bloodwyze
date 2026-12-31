@@ -3,7 +3,7 @@
 /// Wyze rate-limits logins, so a session is reused: the access token (about 2 days) and refresh
 /// token (about 30 days) are cached in a private file. An expired access token is refreshed; a dead
 /// refresh token falls back to a fresh login. Tokens and credentials are never printed.
-namespace wyzectl
+namespace bloodwyze
 
 /// Everything a Wyze call needs from the outside.
 pub layer World = {
@@ -23,7 +23,7 @@ priv const APP_ID: str = "9319141212m2ik"
 priv const SC: str = "a626948714654991afd3c0dbd7cdb901"
 priv const SV_REFRESH: str = "d91914dd28b7492ab9dd17f7707d35a3"
 
-/// The tokens, as wyzectl has always cached them: a session made by the Python version still works.
+/// The tokens, as bloodwyze has always cached them: a session made by the Python version still works.
 @derive(std.Json)
 pub struct Tokens {
     pub access_token: str
@@ -220,11 +220,11 @@ pub fn bad_reply() -> Error { Error.api("unexpected reply; Wyze may have changed
 
 /// The password as Wyze wants it: MD5 three times over.
 pub fn password_hash(password: str) -> str {
-    wyzectl.md5.hex(wyzectl.md5.hex(wyzectl.md5.hex(password)))
+    bloodwyze.md5.hex(bloodwyze.md5.hex(bloodwyze.md5.hex(password)))
 }
 
 /// The `signature2` header for a sign-in body. No secret goes in: before login there is no token.
-pub fn signature(body: str) -> str { wyzectl.md5.hmac_hex(wyzectl.md5.hex("NoneNone"), body) }
+pub fn signature(body: str) -> str { bloodwyze.md5.hmac_hex(bloodwyze.md5.hex("NoneNone"), body) }
 
 /// The six digits an authenticator app shows for `key` (base32) at `seconds` since 1970.
 pub fn totp(key: str, seconds: u64) -> str fails { std.Malformed } {
@@ -252,7 +252,7 @@ priv fn Session.auth(s: Session, path: str, mut fields: std.bytes.Bytes, extra: 
         "appid: $APP_ID",
         "appinfo: wyze_android_$APP_VERSION",
         "phoneid: ${s.phone_id}",
-        "requestid: ${wyzectl.md5.hex(wyzectl.md5.hex(nonce))}",
+        "requestid: ${bloodwyze.md5.hex(bloodwyze.md5.hex(nonce))}",
         "signature2: ${signature(body)}",
     ]
     for h in extra { headers.push(h.clone()) }
@@ -272,7 +272,7 @@ priv fn Session.login(mut s: Session) needs { World } fails { Error } {
     let body = s.auth("/api/user/login", mut fields, [
         "keyid: ${env("WYZE_KEY_ID")}",
         "apikey: ${env("WYZE_API_KEY")}",
-        "User-Agent: wyzectl",
+        "User-Agent: bloodwyze",
     ])?
     let doc = std.json.Cursor.new(body)
     if text_at(doc, "access_token").is_empty() {

@@ -1,5 +1,5 @@
-/// wyzectl: Wyze lights and plugs, from the command line and over MCP.
-namespace wyzectl
+/// bloodwyze: Wyze lights and plugs, from the command line and over MCP.
+namespace bloodwyze
 
 pub fn main() -> u8 needs { World, std.sys.Stdio } {
     try {
@@ -9,19 +9,19 @@ pub fn main() -> u8 needs { World, std.sys.Stdio } {
     } catch {
         Error { kind, message } => {
             let e = Error { kind, message }
-            std.sys.Stdio.eprintln("wyzectl: ${e.line()}")
+            std.sys.Stdio.eprintln("bloodwyze: ${e.line()}")
             e.status()
         }
         std.sys.IoError { path, .. } => {
-            std.sys.Stdio.eprintln("wyzectl: cannot write to $path")
+            std.sys.Stdio.eprintln("bloodwyze: cannot write to $path")
             1
         }
         mcp.Error { message, .. } => {
-            std.sys.Stdio.eprintln("wyzectl: $message")
+            std.sys.Stdio.eprintln("bloodwyze: $message")
             1
         }
         mcp.stdio.Error { message, .. } => {
-            std.sys.Stdio.eprintln("wyzectl: $message")
+            std.sys.Stdio.eprintln("bloodwyze: $message")
             1
         }
     }
