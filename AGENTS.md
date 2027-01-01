@@ -2,8 +2,7 @@
 
 `bloodwyze` controls Wyze lights and plugs from the command line and over MCP. It is written in
 [Blood](https://github.com/anomalyco/blood) and speaks the cloud API the Wyze app uses, which
-[wyze-sdk](https://github.com/shauntarves/wyze-sdk) reverse-engineered. Up to v0.4.0 it was `wyzectl`, in Python; the session file
-and `WYZECTL_CACHE` keep that name so nobody has to log in again. heka uses it so its agents
+[wyze-sdk](https://github.com/shauntarves/wyze-sdk) reverse-engineered. Up to v0.4.0 it was `wyzectl`, in Python. heka uses it so its agents
 can turn lights on and off, dim them and change their color, and switch plugs.
 
 This repository is **public**. Everything in it, including issues, PRs, commit messages and test

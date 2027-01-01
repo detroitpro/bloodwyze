@@ -44,6 +44,16 @@ pub fn value_text(c: std.json.Cursor) -> str fails { std.json.Bad } {
     }
 }
 
+/// Wyze files scales and switches under "Common"; this names them by their model.
+priv fn type_name(move listed: str, model: str) -> str {
+    if listed != "Common" { return listed }
+    match model {
+        "JA.SC" | "JA.SC2" | "WL_SC2" | "WL_SC3" | "WL_SCU" | "WL_SCLET" => "WyzeScale"
+        "LD_SS1" => "Switch"
+        _ => listed
+    }
+}
+
 /// Reads a device-list reply.
 pub fn parse_account(body: str) -> Account fails { Error } {
     try {
@@ -53,7 +63,7 @@ pub fn parse_account(body: str) -> Account fails { Error } {
         while list.next_elem()? is .Some(d) {
             devices.push(Device {
                 name: (d.opt_str("nickname")? ?? "").trim()
-                r#type: d.opt_str("product_type")? ?? ""
+                r#type: type_name(d.opt_str("product_type")? ?? "", d.opt_str("product_model")? ?? "")
                 model: d.opt_str("product_model")? ?? ""
                 mac: d.opt_str("mac")? ?? ""
                 online: is_online(d)?

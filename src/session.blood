@@ -23,7 +23,7 @@ priv const APP_ID: str = "9319141212m2ik"
 priv const SC: str = "a626948714654991afd3c0dbd7cdb901"
 priv const SV_REFRESH: str = "d91914dd28b7492ab9dd17f7707d35a3"
 
-/// The tokens, as bloodwyze has always cached them: a session made by the Python version still works.
+/// The tokens, in the format the Python version (`wyzectl`) cached them in: its file still works here.
 @derive(std.Json)
 pub struct Tokens {
     pub access_token: str
@@ -57,11 +57,11 @@ priv fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "
 
 /// Where the session is cached.
 pub fn cache_path() -> str needs { std.sys.Env } {
-    let path = env("WYZECTL_CACHE")
+    let path = env("BLOODWYZE_CACHE")
     if !path.is_empty() { return path }
     let base = env("XDG_CACHE_HOME")
     if base.is_empty() { base = std.path.join(env("HOME"), ".cache") }
-    std.path.join(base, "wyzectl/session.json")
+    std.path.join(base, "bloodwyze/session.json")
 }
 
 priv fn read_cache() -> Option<Tokens> needs { std.sys.Env, std.sys.Fs } {

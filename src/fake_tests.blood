@@ -74,14 +74,14 @@ pub layer Fake = {
 
 /// Sets the cache path and puts a session there.
 pub fn signed_in() -> Session needs { std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Env.TestControl.set("WYZECTL_CACHE", "/cache/session.json")
+    std.sys.Env.TestControl.set("BLOODWYZE_CACHE", "/cache/session.json")
     std.sys.Fs.make_dir_all("/cache")?
     std.sys.write_text("/cache/session.json", r#"{"access_token": "old", "refresh_token": "old-r"}"#)?
     Session.new()
 }
 
 pub fn with_credentials() needs { std.sys.Env.TestControl } {
-    std.sys.Env.TestControl.set("WYZECTL_CACHE", "/cache/session.json")
+    std.sys.Env.TestControl.set("BLOODWYZE_CACHE", "/cache/session.json")
     std.sys.Env.TestControl.set("WYZE_EMAIL", "test@example.com")
     std.sys.Env.TestControl.set("WYZE_PASSWORD", "not-a-password")
     std.sys.Env.TestControl.set("WYZE_KEY_ID", "key-id")

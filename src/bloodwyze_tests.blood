@@ -16,6 +16,11 @@ test "lights have a state, a kind and trimmed names, in order" {
     }
 }
 
+test "scales and switches are named by model" {
+    let list = r#"{"data":{"device_list":[{"product_type":"Common","product_model":"WL_SCU"},{"product_type":"Common","product_model":"LD_SS1"},{"product_type":"Common","product_model":"X"},{"product_type":"Camera","product_model":"HL_CAM4"}]}}"#
+    assert [d.r#type.clone() for d in parse_account(list)?.devices] == ["WyzeScale", "Switch", "Common", "Camera"]
+}
+
 test "a color bulb takes its changes as mesh actions" {
     provide { Fake } {
         let s = signed_in()?

@@ -23,7 +23,7 @@ bloodwyze: Wyze lights and plugs from the command line.
   --version, --help
 
 Credentials come from WYZE_EMAIL, WYZE_PASSWORD, WYZE_KEY_ID, WYZE_API_KEY (and optional
-WYZE_TOTP_KEY). The session is cached in $$XDG_CACHE_HOME/wyzectl/session.json (WYZECTL_CACHE).
+WYZE_TOTP_KEY). The session is cached in $$XDG_CACHE_HOME/bloodwyze/session.json (BLOODWYZE_CACHE).
 """
 
 /// `text` followed by spaces up to `width` characters.

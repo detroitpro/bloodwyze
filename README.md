@@ -26,8 +26,8 @@ blood build -o bloodwyze
 ```
 
 Up to v0.4.0 this was `wyzectl`, a Python package:
-`uv tool install git+https://github.com/detroitpro/bloodwyze@v0.4.0`. Both keep the session in the same
-file, so switching doesn't need a new login; that is why its path still says `wyzectl`.
+`uv tool install git+https://github.com/detroitpro/bloodwyze@v0.4.0`. To switch without a new login, move
+`~/.cache/wyzectl/session.json` to `~/.cache/bloodwyze/session.json`.
 
 ## Credentials
 
@@ -42,7 +42,7 @@ then set:
 | `WYZE_TOTP_KEY` | Optional: the authenticator-app secret, if your account uses two-factor. Codes by text message aren't supported |
 
 Wyze rate-limits logins, so `bloodwyze` caches the session (access and refresh tokens) in
-`$XDG_CACHE_HOME/wyzectl/session.json` (mode `600`; override with `WYZECTL_CACHE`). It refreshes
+`$XDG_CACHE_HOME/bloodwyze/session.json` (mode `600`; override with `BLOODWYZE_CACHE`). It refreshes
 an expired token and logs in again only when the refresh token has expired too. Treat that file
 like a password: it controls your Wyze account.
 

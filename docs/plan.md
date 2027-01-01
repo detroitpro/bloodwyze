@@ -62,7 +62,7 @@ account:
 ## v0.5.0: rewritten in Blood
 
 The owner asked for it, and for the new name: the project and program were `wyze` and `wyzectl` until
-then. Same commands, output, MCP tools and session file as v0.4.0. Both versions ran
+then. Same commands, output, MCP tools and session format as v0.4.0. Both versions ran
 105 command lines and 20 MCP calls against one fake Wyze; output, exit codes and what they send match,
 except:
 
@@ -70,8 +70,12 @@ except:
   the old version only switched to color mode. Still not checked on a real strip.
 - **Fewer requests.** The device list is downloaded once per command, not once per light, and requests
   share a connection.
+- **New names:** `BLOODWYZE_CACHE`, and the session is in `~/.cache/bloodwyze/session.json`.
 - **No codes by text message.** An authenticator app still works.
 - Error wording for bad command lines, and exit code 1 instead of 2 when Wyze ignores a rename.
+
+Checked on a real account (2026-12-31): devices, lights, groups and plugs read the same as with v0.4.0
+(lights in 3 s instead of 19), and setting brightness on a color and a white bulb succeeds.
 
 HTTPS goes through `curl`, because Blood's TLS is unaudited. MD5 is ours (`src/md5.blood`): Blood has none.
 
