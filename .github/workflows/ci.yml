@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Reads the version in package.blood.
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
       - run: blood check
       - run: blood lint
       - run: blood test
