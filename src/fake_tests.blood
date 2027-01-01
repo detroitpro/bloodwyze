@@ -6,7 +6,9 @@
 namespace bloodwyze
 
 priv const DEVICES: str = r#"{"nickname":"Living Room Lamp ","mac":"AAAA00000001","product_type":"MeshLight","product_model":"WLPA19C","conn_state":1,"conn_state_ts":5},{"nickname":"Hall","mac":"AAAA00000002","product_type":"Light","product_model":"HL_HWB2","conn_state":1,"conn_state_ts":5},{"nickname":"hall","mac":"AAAA00000006","product_type":"Light","product_model":"WLPA19","conn_state":0,"conn_state_ts":5},{"nickname":"OFFICE","mac":"AAAA00000003","product_type":"MeshLight","product_model":"HL_LSL","conn_state":1,"conn_state_ts":5},{"nickname":"Pro Strip","mac":"AAAA00000004","product_type":"MeshLight","product_model":"HL_LSLP","device_params":{"P5":1}},{"nickname":"Chair Light","mac":"CCCC00000001","product_type":"Plug","product_model":"WLPP1CFH","conn_state":1,"conn_state_ts":5},{"nickname":"Patio Socket 1","mac":"CCCC00000003","product_type":"OutdoorPlug","product_model":"WLPPO-SUB","conn_state":0,"conn_state_ts":5},{"nickname":"Front Door","mac":"BBBB00000001","product_type":"Camera","product_model":"HL_CAM4","conn_state":1,"conn_state_ts":5},{"nickname":"Front Lock","mac":"DDDD00000001","product_type":"Lock","product_model":"YD.LO1","device_params":{"onoff_line":1}}"#
-priv const ROOMS: str = r#"{"group_name":"Living","device_list":[{"device_mac":"AAAA00000001"},{"device_mac":"AAAA00000002"},{"device_mac":"BBBB00000001"}]},{"group_name":"Cams","device_list":[{"device_mac":"BBBB00000001"}]}"#
+priv const LIVING: str = r#"{"group_id":1,"group_name":"Living ","group_type_id":12,"logo_url":"","device_list":[{"device_mac":"AAAA00000001","product_model":"WLPA19C"},{"device_mac":"AAAA00000002","product_model":"HL_HWB2"},{"device_mac":"BBBB00000001","product_model":"HL_CAM4"}]}"#
+priv const STAIRS: str = r#"{"group_id":2,"group_name":"Stairs","group_type_id":12,"logo_url":"","device_list":[{"device_mac":"AAAA00000006","product_model":"WLPA19"}]}"#
+priv const CAMS: str = r#"{"group_id":3,"group_name":"Cams","device_list":[{"device_mac":"BBBB00000001","product_model":"HL_CAM4"}]}"#
 priv const PROPERTIES: str = r#"{"pid":"P3","value":"1"},{"pid":"P1501","value":50},{"pid":"P1502","value":"3000"},{"pid":"P1507","value":"ff00aa"},{"pid":"P9","value":null}"#
 
 priv fn is_set(flag: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(flag) ?? false }
@@ -17,6 +19,8 @@ pub fn turn_on(flag: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.s
 pub fn sent() -> Vec<str> needs { std.sys.Fs } { (std.sys.Fs.read_text("/log") ?? "").lines() }
 
 priv fn ok(data: str) -> str { "{\"code\":\"1\",\"msg\":\"SUCCESS\",\"data\":{$data}}" }
+
+priv fn room(id: i64, first: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("/room-$id") ?? first.clone() }
 
 priv fn fake_reply(r: Request) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let host = r.url.find("com/") ?? 0
@@ -40,7 +44,7 @@ priv fn fake_reply(r: Request) -> str needs { std.sys.Fs } fails { std.sys.IoErr
     if is_set("/expired") && r.body.contains("\"access_token\":\"old\"") { return r#"{"code":"2001","msg":"AccessTokenError"}"# }
     if path.ends_with("get_object_list") {
         let office = std.json.encode(std.sys.Fs.read_text("/office") ?? "Office Strip")
-        return ok("\"device_list\":[${DEVICES.replace("\"OFFICE\"", office)}],\"device_group_list\":[$ROOMS]")
+        return ok("\"device_list\":[${DEVICES.replace("\"OFFICE\"", office)}],\"device_group_list\":[${room(1, LIVING)},${room(2, STAIRS)},$CAMS]")
     }
     if path.ends_with("get_property_list") {
         let level = std.sys.Fs.read_text("/brightness") ?? "50"
@@ -54,6 +58,12 @@ priv fn fake_reply(r: Request) -> str needs { std.sys.Fs } fails { std.sys.IoErr
     if (try r.body.find("\"P1501\",\"pvalue\":\"")).ok() is .Some(at) {
         let rest = r.body[at + 18..r.body.len()].clone()
         std.sys.write_text("/brightness", rest[0..rest.find("\"") ?? 0].clone())?
+    }
+    if path.ends_with("device_group/set") {
+        // Like Wyze: a member without its model is a server error, and a group can't be empty.
+        if !r.body.contains("\"product_model\":\"") { return r#"{"code":"1000","msg":"service is error"}"# }
+        let id = std.json.Cursor.new(r.body).i64_or("group_id", 0) ?? 0
+        std.sys.write_text("/room-$id", "{${r.body[1..end]}}")?
     }
     // Like Wyze: only device_nickname renames; anything else is accepted and ignored.
     if path.ends_with("set_device_info") && r.body.contains("AAAA00000003") && !is_set("/ignore") {

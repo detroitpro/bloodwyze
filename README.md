@@ -52,6 +52,7 @@ bloodwyze light off "Desk Lamp"
 bloodwyze light set desk --brightness 40 --temp 2700
 bloodwyze light set strip --color ff8800
 bloodwyze group off "Living Room"                 # your rooms from the Wyze app
+bloodwyze group add "Living Room" "Floor Lamp"    # moves in there, and out of where it was
 bloodwyze plug on "Chair Light"
 bloodwyze rename "Wyze Bulb 5" "Hallway Light"    # nobody is called Wyze Bulb 5
 bloodwyze devices                                 # everything on the account
@@ -60,6 +61,7 @@ bloodwyze devices                                 # everything on the account
 - **Names:** the whole name, or a part only one light has. `rename` wants the whole one.
 - **Setting a light turns it on.** Brightness is 1 to 100. White bulbs take 2700 to 6500 K, color bulbs and strips 1800 to 6500 K or a color.
 - **Scripts:** put `--json` anywhere.
+- **Groups:** it moves lights between the groups you have. Making a group and burying one is still done in the Wyze app.
 - **After a rename,** whoever knew the old name has to learn the new one. Alexa too.
 
 ## Give it to your agent

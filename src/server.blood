@@ -1,6 +1,6 @@
 /// The MCP server: the same light and plug controls as the command line, on stdio.
 ///
-/// No camera or lock controls; a camera can only be renamed.
+/// It can also rename things and sort lights into groups. No camera or lock controls; a camera can only be renamed.
 namespace bloodwyze
 
 @derive(std.Json)
@@ -14,6 +14,10 @@ priv struct PlugArgs { pub name: str, pub on: bool }
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 priv struct RenameArgs { pub name: str, pub new_name: str }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct MemberArgs { pub group: str, pub name: str }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -55,6 +59,13 @@ pub fn tools() -> Vec<mcp.Tool> fails { mcp.Error } {
             "$name,\"new_name\":{\"type\":\"string\"}",
             "\"name\",\"new_name\"",
         )?,
+        tool(
+            "add_to_group",
+            "Put a light in a Wyze room/group, and take it out of the one it was in. Returns the groups that changed.",
+            "\"group\":{\"type\":\"string\"},$name",
+            "\"group\",\"name\"",
+        )?,
+        tool("remove_from_group", "Take a light out of a Wyze room/group. Returns the group.", "\"group\":{\"type\":\"string\"},$name", "\"group\",\"name\"")?,
         tool("list_devices", "Every device on the Wyze account: name, type, model, online. Read-only.", "", "")?,
         tool(
             "list_lights",
@@ -86,6 +97,14 @@ priv fn answer(call: mcp.Tool.Call, mut s: Session) -> str needs { World } fails
         "rename_device" => {
             let a = call.decode<RenameArgs>()?
             std.json.encode_pretty(s.rename(a.name, a.new_name)?)
+        }
+        "add_to_group" => {
+            let a = call.decode<MemberArgs>()?
+            std.json.encode_pretty(s.join_group(a.group, a.name)?)
+        }
+        "remove_from_group" => {
+            let a = call.decode<MemberArgs>()?
+            std.json.encode_pretty(s.leave_group(a.group, a.name)?)
         }
         "list_devices" => std.json.encode_pretty(s.account()?.devices)
         "list_lights" => std.json.encode_pretty(s.lights()?)

@@ -1,0 +1,103 @@
+/// Putting lights in the Wyze app's groups and taking them out.
+///
+/// Found by trial against a real account (2026-12-31); wyze-sdk has no call for it. `set` replaces the
+/// whole member list, and each member needs its model. Don't use `device_group/get`: it answers with
+/// the coordinates of the home.
+namespace bloodwyze
+
+priv const SV_GROUP: str = "bf55bbf1db0e4fa18cc7a13022de33a3"
+
+/// The call that makes `macs` the members of `room`. `models` are theirs, in the same order.
+priv fn members_call(room: Room, macs: Vec<str>, models: Vec<str>) -> Call {
+    let list = ""
+    for i in 0..macs.len() {
+        let one = std.bytes.Bytes.new()
+        push_field(mut one, "device_mac", macs[i])
+        push_field(mut one, "product_model", models[i])
+        if i > 0 { list.push(",") }
+        list.push(object(one))
+    }
+    let fields = std.bytes.Bytes.new()
+    fields.push_str(room.rest)
+    fields.push_str(",\"device_list\":[$list]")
+    Call { path: "/app/v2/device_group/set", sv: SV_GROUP, fields }
+}
+
+priv fn join_call(room: Room, d: Device) -> Call {
+    let macs = room.macs.clone()
+    let models = room.models.clone()
+    macs.push(d.mac.clone())
+    models.push(d.model.clone())
+    members_call(room, macs, models)
+}
+
+priv fn leave_call(room: Room, d: Device) -> Call {
+    let macs: Vec<str> = []
+    let models: Vec<str> = []
+    for i in 0..room.macs.len() {
+        if room.macs[i] != d.mac {
+            macs.push(room.macs[i].clone())
+            models.push(room.models[i].clone())
+        }
+    }
+    members_call(room, macs, models)
+}
+
+/// The app's group called `name`, if it has lights in it.
+priv fn find_room(a: Account, name: str) -> Room fails { Error } {
+    let choices = [Device { name: g.name.clone(), r#type: "", model: "", mac: "", online: true } for g in groups_of(a)]
+    let found = resolve(name, choices)?
+    let rooms = [r.clone() for r in a.rooms if r.name == found.name && !r.macs.is_empty()]
+    if rooms.len() != 1 { fail Error.refused("more than one group is called '${found.name}'; rename one in the Wyze app") }
+    rooms[0].clone()
+}
+
+/// Wyze refuses a group without members.
+priv fn refuse_last(room: Room) fails { Error } {
+    if room.macs.len() < 2 {
+        fail Error.refused("it is the only one in ${room.name}, and Wyze has no empty groups; delete the group in the Wyze app")
+    }
+}
+
+/// Waits until `d` is in the group `into` (or in none, for `""`) and in no other, and returns the
+/// groups called `names`.
+priv fn Session.groups_after(mut s: Session, d: Device, into: str, names: Vec<str>) -> Vec<Group> needs { World } fails { Error } {
+    for wait in [500i64, 1000, 1500, 2000] {
+        let now = s.account()?
+        let inside = [r.name.clone() for r in now.rooms if r.macs.contains(d.mac)]
+        let want: Vec<str> = if into.is_empty() { [] } else { [into.clone()] }
+        if inside == want { return [g.clone() for g in groups_of(now) if names.contains(g.name)] }
+        std.sys.Clock.sleep(std.time.millis(wait))
+    }
+    fail Error.api("Wyze accepted the change, but its groups don't show it; see bloodwyze groups")
+}
+
+/// Puts the light called `name` in `group` and takes it out of the group it was in. Returns the groups
+/// that changed.
+pub fn Session.join_group(mut s: Session, group: str, name: str) -> Vec<Group> needs { World } fails { Error } {
+    let account = s.account()?
+    let room = find_room(account, group)?
+    let d = resolve(name, lights_of(account))?
+    let old = [r.clone() for r in account.rooms if r.macs.contains(d.mac) && r.name != room.name]
+    for r in old { refuse_last(r)? }
+    if room.macs.contains(d.mac) && old.is_empty() { fail Error.refused("${d.name} is already in ${room.name}") }
+    // In first, then out: if something fails halfway, the light is in two groups, never in none.
+    let calls: Vec<Call> = []
+    if !room.macs.contains(d.mac) { calls.push(join_call(room, d)) }
+    for r in old { calls.push(leave_call(r, d)) }
+    for c in move calls { let _ = s.call([move c])? }
+    let names = [r.name.clone() for r in old]
+    names.push(room.name.clone())
+    s.groups_after(d, room.name, names)?
+}
+
+/// Takes the light called `name` out of `group`. Returns the group.
+pub fn Session.leave_group(mut s: Session, group: str, name: str) -> Vec<Group> needs { World } fails { Error } {
+    let account = s.account()?
+    let room = find_room(account, group)?
+    let members = [d.clone() for d in lights_of(account) if room.macs.contains(d.mac)]
+    let d = resolve(name, members)?
+    refuse_last(room)?
+    let _ = s.call([leave_call(room, d)])?
+    s.groups_after(d, "", [room.name.clone()])?
+}
