@@ -1,106 +1,101 @@
-# bloodwyze
+<p align="center"><img src="docs/icon.svg" alt="" width="96"></p>
+<h1 align="center">bloodwyze</h1>
+<p align="center">Your Wyze lights, from the terminal or from your AI agent.<br>
+Free, open source, and written in <a href="https://github.com/anomalyco/blood">Blood</a>.</p>
 
-Control Wyze lights and plugs from the command line, or from an AI agent over MCP.
-
-`bloodwyze` covers **lights and plugs**: Wyze bulbs (white and color) and light strips, the rooms
-and groups you set up in the Wyze app, and plug on/off (indoor plugs and the outdoor plug's
-sockets). It can rename those and cameras, and list every device on the account. There are no
-camera, lock or other device controls, on purpose.
-
-It is written in [Blood](https://github.com/anomalyco/blood) and uses the same cloud API as the
-Wyze app, as worked out by [wyze-sdk](https://github.com/shauntarves/wyze-sdk). That API is not
-publicly documented, so Wyze can change it at any time; when it does, this tool breaks until it is
-fixed here.
-
-## Install
-
-Linux x86-64: download `bloodwyze-linux-x86_64` from the
-[latest release](https://github.com/detroitpro/bloodwyze/releases/latest), check it against
-`SHA256SUMS`, make it executable and put it on your `PATH`. It needs `curl`.
-
-From source, with [Blood](https://github.com/anomalyco/blood) and Clang 16+:
-
-```bash
-git clone https://github.com/detroitpro/bloodwyze && cd wyze
-blood build -o bloodwyze
+```console
+$ bloodwyze light set desk --color ff0000
+Desk Lamp                 on     80%  #FF0000  [color]
 ```
 
-Up to v0.4.0 this was `wyzectl`, a Python package:
-`uv tool install git+https://github.com/detroitpro/bloodwyze@v0.4.0`. To switch without a new login, move
-`~/.cache/wyzectl/session.json` to `~/.cache/bloodwyze/session.json`.
+| | |
+|---|---|
+| **3 seconds** | to ask 17 lights how they are. The version before this one, in Python, needed 19 |
+| **2.8 MB** of memory | while it waits for your agent. It was 61 |
+| **1.4 MB** on the disk | One file. It was 38 packages, and a Python to feed them |
+| **0 cameras** it can look through | It can rename them. That's all, on purpose |
 
-## Credentials
+How we measured, and where the old one was better: [docs/numbers.md](docs/numbers.md).
 
-Create an API key at the [Wyze Developer API Console](https://developer-api-console.wyze.com/)
-([Wyze's instructions](https://support.wyze.com/hc/en-us/articles/16129834216731-Creating-an-API-Key)),
-then set:
+## Get it
+
+For Linux on x86-64, from the [latest release](https://github.com/detroitpro/bloodwyze/releases/latest):
+
+```sh
+curl -fLO https://github.com/detroitpro/bloodwyze/releases/latest/download/bloodwyze-linux-x86_64
+curl -fLO https://github.com/detroitpro/bloodwyze/releases/latest/download/SHA256SUMS
+sha256sum -c SHA256SUMS && install -Dm755 bloodwyze-linux-x86_64 ~/.local/bin/bloodwyze
+```
+
+Or draw your own, with Blood and Clang 16 or newer:
+
+```sh
+git clone https://github.com/detroitpro/bloodwyze && cd bloodwyze && blood build -o bloodwyze
+```
+
+Then tell it who you are. Wyze wants a key from its [developer console](https://developer-api-console.wyze.com/)
+([how](https://support.wyze.com/hc/en-us/articles/16129834216731-Creating-an-API-Key)) and your login:
 
 | Variable | What |
 |---|---|
-| `WYZE_EMAIL`, `WYZE_PASSWORD` | Your Wyze account login |
-| `WYZE_KEY_ID`, `WYZE_API_KEY` | From the developer console (one key per account, valid one year) |
-| `WYZE_TOTP_KEY` | Optional: the authenticator-app secret, if your account uses two-factor. Codes by text message aren't supported |
+| `WYZE_EMAIL`, `WYZE_PASSWORD` | your Wyze login. If you sign in with Google, set a password first |
+| `WYZE_KEY_ID`, `WYZE_API_KEY` | from the developer console. They die after a year |
+| `WYZE_TOTP_KEY` | only with two-factor: the secret from your authenticator app |
 
-Wyze rate-limits logins, so `bloodwyze` caches the session (access and refresh tokens) in
-`$XDG_CACHE_HOME/bloodwyze/session.json` (mode `600`; override with `BLOODWYZE_CACHE`). It refreshes
-an expired token and logs in again only when the refresh token has expired too. Treat that file
-like a password: it controls your Wyze account.
+`bloodwyze session check` says whether it worked.
 
-## Use
+## Use it
 
-```bash
-bloodwyze devices                                   # everything on the account (read-only)
-bloodwyze lights                                    # every light with on/off, brightness, color
-bloodwyze groups                                    # rooms/groups from the Wyze app
-bloodwyze light on "Desk Lamp"
+```sh
+bloodwyze lights                                  # who's on
+bloodwyze light off "Desk Lamp"
 bloodwyze light set desk --brightness 40 --temp 2700
-bloodwyze light set "Office Strip" --color ff8800
-bloodwyze group off "Living Room"
-bloodwyze plugs                                     # plugs with on/off state
+bloodwyze light set strip --color ff8800
+bloodwyze group off "Living Room"                 # your rooms from the Wyze app
 bloodwyze plug on "Chair Light"
-bloodwyze rename "Wyze Bulb 5" "Hallway Light"       # a light, plug or camera
-bloodwyze --json lights
-bloodwyze session check                             # is the login working?
+bloodwyze rename "Wyze Bulb 5" "Hallway Light"    # nobody is called Wyze Bulb 5
+bloodwyze devices                                 # everything on the account
 ```
 
-Names match exactly (case-insensitive) first, then by a unique part of the name. Setting
-brightness, temperature or color also turns the light on. Ranges: brightness 1-100; white bulbs
-2700-6500 K; color bulbs and strips 1800-6500 K or a hex color.
+- **Names:** the whole name, or a part only one light has. `rename` wants the whole one.
+- **Setting a light turns it on.** Brightness is 1 to 100. White bulbs take 2700 to 6500 K, color bulbs and strips 1800 to 6500 K or a color.
+- **Scripts:** put `--json` anywhere.
+- **After a rename,** whoever knew the old name has to learn the new one. Alexa too.
 
-`rename` needs the current name in full (or the MAC) and refuses a name another device already has.
-Voice assistants and scripts that use the old name need updating.
+## Give it to your agent
 
-## MCP
-
-`bloodwyze mcp` runs an MCP server on stdio with tools `list_devices`, `list_lights`, `list_groups`,
-`get_light`, `set_light`, `set_group`, `list_plugs`, `get_plug`, `set_plug` and `rename_device`.
-Example client config:
+`bloodwyze mcp` is an MCP server, with the same variables as above:
 
 ```json
-{
-  "mcpServers": {
-    "wyze": { "command": "bloodwyze", "args": ["mcp"] }
-  }
-}
+{ "mcpServers": { "wyze": { "command": "bloodwyze", "args": ["mcp"] } } }
 ```
 
-The server needs the same environment variables. Agents can change your lights with it; that's
-the point, and it's also why nothing else is exposed.
+"Warm white at 30% in the living room" works. So does "turn everything off", at any hour, so choose your agent well.
 
-## Security
+It can't open a lock or look through a camera. There's no command for it, so nobody can talk your agent into it.
 
-Blood's own TLS is unaudited, so `bloodwyze` runs the system's `curl` for every request and hands it
-the request on standard input, where other users of the machine can't read it.
+## What it keeps
 
-## Develop
+| Where | What |
+|---|---|
+| `~/.cache/bloodwyze/session.json` | the keys to your Wyze account, cameras and locks included, so it doesn't sign in every time. Only you can read it. Treat it like a password. `BLOODWYZE_CACHE` puts it somewhere else |
 
-```bash
-blood check && blood lint
-blood test
-```
+Nothing else, and it talks to nobody but Wyze. **To remove it:** `bloodwyze session forget`, then delete the program.
 
-Tests run against a fake Wyze; they never touch a real account.
+## Good to know
 
-## License
+- **Blood is young,** and nobody has audited its encryption. So `curl` carries everything to Wyze, and gets your secrets where other
+  users of the computer can't read them.
+- **Wyze never promised us this.** There's no official way to control its lights. bloodwyze talks like the Wyze app does, as
+  [wyze-sdk](https://github.com/shauntarves/wyze-sdk) found out. When Wyze changes that, the lights go out here until we fix it.
+- **Coming from `wyzectl`?** Move `~/.cache/wyzectl/session.json` to `~/.cache/bloodwyze/` and you stay signed in. The old one is
+  buried at [v0.4.0](https://github.com/detroitpro/bloodwyze/releases/tag/v0.4.0).
 
-MIT
+bloodwyze isn't connected with Wyze.
+
+## Work on it
+
+`blood check && blood lint && blood test`. The tests talk to a fake Wyze, so no real lights get hurt. [AGENTS.md](AGENTS.md) says what is
+where and what not to touch.
+
+[MIT](LICENSE)
