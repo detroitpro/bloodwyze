@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.28
+      - uses: anomalyco/blood/.github/actions/setup-blood@v0.0.30
       - run: blood test
       # generic: any x86-64 CPU, not only those with AVX2.
       - run: blood build -o bloodwyze-linux-x86_64
