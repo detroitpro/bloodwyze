@@ -113,11 +113,48 @@ test "groups list only their lights, and change them all" {
     provide { Fake } {
         let s = signed_in()?
         let groups = groups_of(s.account()?)
-        assert groups.len() == 1
+        assert [g.name.clone() for g in groups] == ["Living", "Stairs"]
         assert groups[0].lights == ["Hall", "Living Room Lamp"]
         let changed = s.set_group("LIVING", Change { on: .Some(false) })?
         assert [x.name.clone() for x in changed] == ["Hall", "Living Room Lamp"]
         assert sent().len() == 2
+    }
+}
+
+test "a light moves into a group and out of its old one" {
+    provide { Fake } {
+        let s = signed_in()?
+        let changed = s.join_group("stairs", "Living Room Lamp")?
+        assert [g.line() for g in changed] == ["Living: Hall", "Stairs: Living Room Lamp, hall"]
+        // In first, then out. Every member with its model, and the group's other fields as they were.
+        assert sent() == [
+            r#"/app/v2/device_group/set {"group_id":2,"group_name":"Stairs","group_type_id":12,"logo_url":"","device_list":[{"device_mac":"AAAA00000006","product_model":"WLPA19"},{"device_mac":"AAAA00000001","product_model":"WLPA19C"}]"#,
+            r#"/app/v2/device_group/set {"group_id":1,"group_name":"Living ","group_type_id":12,"logo_url":"","device_list":[{"device_mac":"AAAA00000002","product_model":"HL_HWB2"},{"device_mac":"BBBB00000001","product_model":"HL_CAM4"}]"#,
+        ]
+    }
+}
+
+test "a light without a group joins one, and leaves it" {
+    provide { Fake } {
+        let s = signed_in()?
+        assert s.join_group("Stairs", "office")?[0].lights == ["Office Strip", "hall"]
+        assert sent().len() == 1
+        assert s.leave_group("stairs", "office")?[0].lights == ["hall"]
+        assert sent().len() == 2
+    }
+}
+
+test "refused group changes send nothing" {
+    provide { Fake } {
+        let s = signed_in()?
+        assert_refused((try s.join_group("living", "Hall")).err(), "already in Living")
+        assert_refused((try s.join_group("living", "hall")).err(), "only one in Stairs")
+        assert_refused((try s.leave_group("stairs", "hall")).err(), "only one in Stairs")
+        assert_refused((try s.join_group("attic", "Hall")).err(), "no match")
+        assert_refused((try s.join_group("cams", "Hall")).err(), "no match")
+        assert_refused((try s.join_group("living", "Front Door")).err(), "no match")
+        assert_refused((try s.leave_group("living", "office")).err(), "no match")
+        assert sent().is_empty()
     }
 }
 
@@ -297,7 +334,7 @@ test "bad command lines are refused" {
         let bad: Vec<Vec<str>> = [
             [], ["camera", "on", "Front Door"], ["lock"], ["light"], ["light", "on"], ["light", "on", "a", "b"],
             ["light", "set", "office"], ["light", "set", "office", "--brightness"], ["light", "set", "office", "--brightness", "x"],
-            ["light", "set", "office", "--speed", "3"], ["plug", "dance", "chair"], ["group", "get", "living"], ["rename", "a"],
+            ["light", "set", "office", "--speed", "3"], ["plug", "dance", "chair"], ["group", "get", "living"], ["group", "add", "living"], ["rename", "a"],
         ]
         for args in bad {
             let refused = try {
@@ -327,7 +364,7 @@ test "MCP serves the tools and reports refusals as tool errors" {
         serve(mut s)?
         let lines = std.sys.Stdio.Capture.stdout_text()?.lines()
         assert lines.len() == 5
-        for name in ["list_plugs", "get_plug", "set_plug", "rename_device", "list_devices", "list_lights", "list_groups", "get_light", "set_light", "set_group"] {
+        for name in ["list_plugs", "get_plug", "set_plug", "rename_device", "add_to_group", "remove_from_group", "list_devices", "list_lights", "list_groups", "get_light", "set_light", "set_group"] {
             assert lines[1].contains("\"name\":\"$name\"")
         }
         assert !lines[1].contains("camera_") && !lines[1].contains("lock")

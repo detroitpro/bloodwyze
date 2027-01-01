@@ -13,10 +13,14 @@ pub struct Device {
     pub online: bool
 }
 
-/// A room or group from the Wyze app, with the MACs of its members.
+/// A room or group from the Wyze app.
 pub struct Room {
     pub name: str
     pub macs: Vec<str>
+    /// The members' models, in the order of `macs`.
+    pub models: Vec<str>
+    /// Every other field as Wyze sent it, as JSON fields. A change to the members has to send them back.
+    pub rest: str
 }
 
 /// One download of the account's devices and groups.
@@ -74,13 +78,24 @@ pub fn parse_account(body: str) -> Account fails { Error } {
             let groups = listed
             while groups.next_elem()? is .Some(g) {
                 let macs: Vec<str> = []
+                let models: Vec<str> = []
                 if g.opt_field("device_list")? is .Some(found) {
                     let members = found
                     while members.next_elem()? is .Some(m) {
                         macs.push(m.opt_str("device_mac")? ?? m.opt_str("mac")? ?? "")
+                        models.push(m.opt_str("product_model")? ?? "")
                     }
                 }
-                rooms.push(Room { name: (g.opt_str("group_name")? ?? "").trim(), macs })
+                let rest = std.bytes.Bytes.new()
+                let fields = g
+                while fields.next_field()? is .Some(f) {
+                    if f.key_eq("device_list") { continue }
+                    if !rest.is_empty() { rest.push_byte(',') }
+                    std.json.push_str(mut rest, f.key_str()?)
+                    rest.push_byte(':')
+                    rest.push_bytes(f.value.raw()?)
+                }
+                rooms.push(Room { name: (g.opt_str("group_name")? ?? "").trim(), macs, models, rest: rest.into_str_lossy() })
             }
         }
         Account { devices, rooms }

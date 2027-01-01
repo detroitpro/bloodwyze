@@ -85,6 +85,16 @@ HTTPS goes through `curl`, because Blood's TLS is unaudited. MD5 is ours (`src/m
   reported the change, and printed the old brightness (seen on a real bulb, 2026-12-31). It now looks
   again for up to 5 seconds.
 
+## v0.6.0
+
+- `group add` and `group remove`, and the MCP tools `add_to_group` and `remove_from_group`. Adding a light
+  takes it out of the group it was in. wyze-sdk has no call for it. Found by trial on a temporary group
+  (2026-12-31): POST `/app/v2/device_group/set` with the group's own fields and the whole `device_list`, each
+  member with `device_mac` and `product_model`. Without the model Wyze answers HTTP 500, and it doesn't
+  notice a wrong one.
+- `add` and `delete` exist too, for whole groups. Not built: making and deleting groups stays in the app.
+- Don't use `device_group/get`. It answers with the coordinates of the home.
+
 ## Later
 
 - Scenes (save and restore the state of a group).

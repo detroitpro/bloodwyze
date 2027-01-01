@@ -1,7 +1,7 @@
 /// The command line.
 namespace bloodwyze
 
-pub const VERSION: str = "0.5.1"
+pub const VERSION: str = "0.6.0"
 
 priv const HELP: str = """
 bloodwyze: Wyze lights and plugs from the command line.
@@ -13,6 +13,8 @@ bloodwyze: Wyze lights and plugs from the command line.
   bloodwyze light on NAME | off NAME
   bloodwyze light set NAME [--brightness 1-100] [--temp KELVIN] [--color RRGGBB]
   bloodwyze group on|off|set GROUP ...      same, for every light in a group
+  bloodwyze group add GROUP NAME            put a light in a group, and out of the one it is in
+  bloodwyze group remove GROUP NAME         take a light out of a group
   bloodwyze plugs                           plugs with on/off state
   bloodwyze plug get|on|off NAME
   bloodwyze rename NAME NEW_NAME            rename a light, plug or camera (full NAME)
@@ -116,7 +118,7 @@ priv fn expect(args: Vec<str>, count: u64, form: str) fails { Error } {
 
 /// The change that `on`, `off` or `set ...` asks for. `args` is the noun, the verb, the name, ...
 priv fn change_for(args: Vec<str>, noun: str) -> Change fails { Error } {
-    if args.len() < 3 { fail usage("usage: bloodwyze $noun ${if noun == "light" { "get|" } else { "" }}on|off|set NAME") }
+    if args.len() < 3 { fail usage("usage: bloodwyze $noun ${if noun == "light" { "get|" } else { "add|remove|" }}on|off|set NAME") }
     match args[1] {
         "on" => {
             expect(args, 3, "$noun on NAME")?
@@ -171,6 +173,13 @@ pub fn run(all: Vec<str>, mut s: Session) needs { World, std.sys.Stdio } fails {
             show(x, x.line(), json)?
         }
         "group" => {
+            let verb = if args.len() > 1 { args[1].clone() } else { "" }
+            if verb == "add" || verb == "remove" {
+                expect(args, 4, "group $verb GROUP NAME")?
+                let changed = if verb == "add" { s.join_group(args[2], args[3])? } else { s.leave_group(args[2], args[3])? }
+                show_all(changed, [x.line() for x in changed], json)?
+                return
+            }
             let c = change_for(args, "group")?
             let found = s.set_group(args[2], c)?
             show_all(found, [x.line() for x in found], json)?

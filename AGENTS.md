@@ -21,6 +21,7 @@ Read [docs/plan.md](docs/plan.md) before non-trivial work.
 | `src/http.blood` | The `Http` service and its `curl` layer |
 | `src/devices.blood` | Device list, properties, name matching |
 | `src/lights.blood` | Lights, groups, validation, the calls that change a light |
+| `src/groups.blood` | Putting lights in groups and taking them out |
 | `src/plugs.blood` | Plugs, and renaming a light, plug or camera |
 | `src/md5.blood` | MD5 and HMAC-MD5, which Wyze's sign-in uses |
 | `src/fake_tests.blood` | A fake Wyze for the tests. Made-up names and MACs only |
@@ -38,10 +39,11 @@ blood build -o bloodwyze                      # the program, about 1 MB
 
 ## Rules
 
-- **Lights and plugs only.** bloodwyze changes lights (bulbs, strips, groups of them), turns plugs
-  on and off, and renames lights, plugs and cameras (the name only), nothing else. Cameras, locks,
-  thermostats, vacuums and sensors show up in `devices` and nowhere else. Don't add controls for them without an issue that says so and the
-  owner's agreement; a camera or lock control is a security decision, not a feature.
+- **Lights and plugs only.** bloodwyze changes lights (bulbs, strips, groups of them), turns plugs on
+  and off, renames lights, plugs and cameras (the name only), and sorts lights into the app's groups.
+  Nothing else. Cameras, locks, thermostats, vacuums and sensors show up in `devices` and nowhere else.
+  Don't add controls for them without an issue that says so and the owner's agreement; a camera or lock
+  control is a security decision, not a feature.
 - **You have no Wyze account, and you don't need one.** Everything is built and tested against
   `src/fake_tests.blood`. Anything that needs a real account (checking a payload shape, a new device
   model) is a request to the owner: say exactly which read-only `bloodwyze` commands to run, and
@@ -50,7 +52,8 @@ blood build -o bloodwyze                      # the program, about 1 MB
   key, key ID, password, TOTP secret, and raw auth responses. Requests go to `curl` on its standard
   input for the same reason: a command line is readable by other users.
 - **No real account data in the repo.** Fixtures, docs, issues and PRs use made-up names and MACs
-  (`AAAA00000001`, `test@example.com`).
+  (`AAAA00000001`, `test@example.com`). Wyze's replies can hold the coordinates of the home
+  (`device_positioning`): never print or copy one unread.
 - **HTTPS stays in `curl`.** Blood's TLS and cryptography are unaudited and say not to use them in
   production, and these requests carry the login of a whole Wyze account. Don't switch to `http.tls`
   until that changes.
