@@ -56,6 +56,18 @@ test "strips also switch between color and white, and get the color itself" {
     }
 }
 
+test "the state returned after a change is the new one, even when Wyze is slow to show it" {
+    provide { Fake } {
+        let s = signed_in()?
+        std.sys.write_text("/lag", "xx")?
+        assert s.set_light("Hall", Change { brightness: .Some(45) })?.brightness == .Some(45)
+        std.sys.write_text("/lag", "xx")?
+        let changed = s.set_group("living", Change { brightness: .Some(30) })?
+        assert [x.brightness ?? 0 for x in changed] == [30, 30]
+        assert sent().len() == 6
+    }
+}
+
 test "off is one call" {
     provide { Fake } {
         let s = signed_in()?
@@ -275,7 +287,7 @@ test "the command line prints lines or JSON" {
         run(["light", "set", "office", "--brightness=30", "--temp", "2200"], mut s)?
         run(["devices", "--json"], mut s)?
         let out = std.sys.Stdio.Capture.stdout_text()?
-        assert out.starts_with("Office Strip              on     50%  #FF00AA  [strip]\n[\n  {\n    \"name\": \"Living Room Lamp\",\n    \"type\": \"MeshLight\",")
+        assert out.starts_with("Office Strip              on     30%  #FF00AA  [strip]\n[\n  {\n    \"name\": \"Living Room Lamp\",\n    \"type\": \"MeshLight\",")
     }
 }
 

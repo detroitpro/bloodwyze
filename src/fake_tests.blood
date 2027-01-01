@@ -1,6 +1,7 @@
 /// A fake Wyze for the tests. Names and MACs are made up; never put real account data here.
 ///
 /// It keeps its state in the test's in-memory files: `/log` has every request that isn't a read,
+/// `/brightness` is the lights' brightness, `/lag` makes the next two reads show the old one,
 /// and a file named `/expired`, `/dead`, `/ignore`, `/totp` or `/down` switches a failure on.
 namespace bloodwyze
 
@@ -41,7 +42,19 @@ priv fn fake_reply(r: Request) -> str needs { std.sys.Fs } fails { std.sys.IoErr
         let office = std.json.encode(std.sys.Fs.read_text("/office") ?? "Office Strip")
         return ok("\"device_list\":[${DEVICES.replace("\"OFFICE\"", office)}],\"device_group_list\":[$ROOMS]")
     }
-    if path.ends_with("get_property_list") { return ok("\"property_list\":[$PROPERTIES]") }
+    if path.ends_with("get_property_list") {
+        let level = std.sys.Fs.read_text("/brightness") ?? "50"
+        let lag = std.sys.Fs.read_text("/lag") ?? ""
+        if !lag.is_empty() {
+            level = "50"
+            std.sys.write_text("/lag", lag[1..lag.len()].clone())?
+        }
+        return ok("\"property_list\":[${PROPERTIES.replace("\"value\":50", "\"value\":$level")}]")
+    }
+    if (try r.body.find("\"P1501\",\"pvalue\":\"")).ok() is .Some(at) {
+        let rest = r.body[at + 18..r.body.len()].clone()
+        std.sys.write_text("/brightness", rest[0..rest.find("\"") ?? 0].clone())?
+    }
     // Like Wyze: only device_nickname renames; anything else is accepted and ignored.
     if path.ends_with("set_device_info") && r.body.contains("AAAA00000003") && !is_set("/ignore") {
         let name = text_at(std.json.Cursor.new(r.body), "device_nickname")
