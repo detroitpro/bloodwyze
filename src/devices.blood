@@ -1,0 +1,158 @@
+/// The account's devices: what the list says, and finding one by name.
+namespace bloodwyze
+
+priv const SV_LIST: str = "c417b62d72ee44bf933054bdca183e77"
+priv const SV_PROPERTIES: str = "1df2807c63254e16a06213323fe8dec8"
+
+@derive(std.Json)
+pub struct Device {
+    pub name: str
+    pub r#type: str
+    pub model: str
+    pub mac: str
+    pub online: bool
+}
+
+/// A room or group from the Wyze app, with the MACs of its members.
+pub struct Room {
+    pub name: str
+    pub macs: Vec<str>
+}
+
+/// One download of the account's devices and groups.
+pub struct Account {
+    pub devices: Vec<Device>
+    pub rooms: Vec<Room>
+}
+
+priv fn is_online(d: std.json.Cursor) -> bool fails { std.json.Bad } {
+    if d.opt_i64("conn_state_ts")? is .Some(_) { return d.i64_or("conn_state", 0)? == 1 }
+    let .Some(params) = d.opt_field("device_params")? else { return false }
+    if !(params.kind()? is .Object) { return false }
+    // Locks say it in a field of their own.
+    for key in ["P5", "onoff_line"] {
+        if params.opt_field(key)? is .Some(v) { return value_text(v)? == "1" }
+    }
+    false
+}
+
+/// A JSON value as text: Wyze sends numbers and flags as text in one place and bare in another.
+pub fn value_text(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    match c.kind()? {
+        .Str => c.as_str()?
+        _ => std.text.from_utf8_lossy(c.raw()?)
+    }
+}
+
+/// Wyze files scales and switches under "Common"; this names them by their model.
+priv fn type_name(move listed: str, model: str) -> str {
+    if listed != "Common" { return listed }
+    match model {
+        "JA.SC" | "JA.SC2" | "WL_SC2" | "WL_SC3" | "WL_SCU" | "WL_SCLET" => "WyzeScale"
+        "LD_SS1" => "Switch"
+        _ => listed
+    }
+}
+
+/// Reads a device-list reply.
+pub fn parse_account(body: str) -> Account fails { Error } {
+    try {
+        let data = std.json.Cursor.new(body).field("data")?
+        let devices: Vec<Device> = []
+        let list = data.field("device_list")?
+        while list.next_elem()? is .Some(d) {
+            devices.push(Device {
+                name: (d.opt_str("nickname")? ?? "").trim()
+                r#type: type_name(d.opt_str("product_type")? ?? "", d.opt_str("product_model")? ?? "")
+                model: d.opt_str("product_model")? ?? ""
+                mac: d.opt_str("mac")? ?? ""
+                online: is_online(d)?
+            })
+        }
+        let rooms: Vec<Room> = []
+        if data.opt_field("device_group_list")? is .Some(listed) {
+            let groups = listed
+            while groups.next_elem()? is .Some(g) {
+                let macs: Vec<str> = []
+                if g.opt_field("device_list")? is .Some(found) {
+                    let members = found
+                    while members.next_elem()? is .Some(m) {
+                        macs.push(m.opt_str("device_mac")? ?? m.opt_str("mac")? ?? "")
+                    }
+                }
+                rooms.push(Room { name: (g.opt_str("group_name")? ?? "").trim(), macs })
+            }
+        }
+        Account { devices, rooms }
+    } catch {
+        std.json.Bad { .. } => fail bad_reply()
+    }
+}
+
+pub fn Session.account(mut s: Session) -> Account needs { World } fails { Error } {
+    let bodies = s.call([Call { path: "/app/v2/home_page/get_object_list", sv: SV_LIST, fields: std.bytes.Bytes.new() }])?
+    parse_account(bodies[0])?
+}
+
+/// The current properties of each of `devices` (`P3` on/off, `P1501` brightness, ...), in order.
+pub fn Session.properties(mut s: Session, devices: Vec<Device>) -> Vec<Map<str, str>> needs { World } fails { Error } {
+    let calls: Vec<Call> = []
+    for d in devices {
+        let fields = device_fields(d)
+        fields.push_str(",\"target_pid_list\":[]")
+        calls.push(Call { path: "/app/v2/device/get_property_list", sv: SV_PROPERTIES, fields })
+    }
+    [parse_properties(b)? for b in s.call(calls)?]
+}
+
+/// Reads a property-list reply.
+pub fn parse_properties(body: str) -> Map<str, str> fails { Error } {
+    try {
+        let found: Map<str, str> = Map.new()
+        let list = std.json.Cursor.new(body).field("data")?.field("property_list")?
+        while list.next_elem()? is .Some(p) {
+            if p.opt_field("value")? is .Some(v) { found.insert(p.field("pid")?.as_str()?, value_text(v)?) }
+        }
+        found
+    } catch {
+        std.json.Bad { .. } => fail bad_reply()
+    }
+}
+
+/// `device_mac` and `device_model`, the start of most calls.
+pub fn device_fields(d: Device) -> std.bytes.Bytes {
+    let fields = std.bytes.Bytes.new()
+    push_field(mut fields, "device_mac", d.mac)
+    push_field(mut fields, "device_model", d.model)
+    fields
+}
+
+pub fn same_name(a: str, b: str) -> bool { std.text.lower(a) == std.text.lower(b) }
+
+/// The one of `items` called `name`: by exact name (case-insensitive; case breaks a tie), then by
+/// MAC, then by a part of the name that only one has.
+pub fn resolve(name: str, items: Vec<Device>) -> Device fails { Error } {
+    let raw = name.trim()
+    let exact = [d.clone() for d in items if same_name(d.name, raw)]
+    if exact.len() == 1 { return exact[0].clone() }
+    let same_case = [d.clone() for d in exact if d.name == raw]
+    if same_case.len() == 1 { return same_case[0].clone() }
+    let by_mac = [d.clone() for d in items if !d.mac.is_empty() && same_name(d.mac, raw)]
+    if by_mac.len() == 1 { return by_mac[0].clone() }
+    let want = std.text.lower(raw)
+    let partial = [d.clone() for d in items if std.text.lower(d.name).contains(want)]
+    if exact.is_empty() && partial.len() == 1 { return partial[0].clone() }
+    if exact.is_empty() && partial.is_empty() {
+        let have = names_of(items)
+        fail Error.refused("no match for '$name' (have: ${if have.is_empty() { "none" } else { have }})")
+    }
+    fail Error.refused("'$name' matches more than one: ${names_of(if exact.is_empty() { partial } else { exact })}")
+}
+
+priv fn names_of(items: Vec<Device>) -> str {
+    let names = [d.name.clone() for d in items]
+    names.sort()
+    std.text.join(names, ", ")
+}
+
+pub fn by_name(a: Device, b: Device) -> Ordering { std.text.lower(a.name).cmp(std.text.lower(b.name)) }

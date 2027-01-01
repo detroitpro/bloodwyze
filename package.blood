@@ -1,0 +1,11 @@
+Package {
+    name: "bloodwyze"
+    version: "0.5.0"
+    entry: "bloodwyze.main"
+    toolchain: "0.0.28"
+    caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio]
+    deps: [
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+    ]
+}

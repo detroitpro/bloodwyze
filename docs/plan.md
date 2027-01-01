@@ -7,7 +7,7 @@ at 30% in the living room") without the Wyze app, and nothing else on the accoun
 public device API: its developer console only issues an API key for logging in. Community
 libraries use the app's private API. The available MCP servers wrap a personal fork of an older
 wyze-sdk and expose cameras and locks too, so we built a small tool on the main wyze-sdk that
-exposes lights only.
+exposes lights only. Since v0.5.0 it is written in Blood and no longer uses wyze-sdk.
 
 ## v0.1.0
 
@@ -25,7 +25,7 @@ account:
 
 1. **Light strips.** Color and temperature go through wyze-sdk's mesh path; check a strip really
    changes.
-2. **Color Bulb v2 (`HL_A19C2`).** wyze-sdk 2.3.9 doesn't list it; wyzectl registers it as a mesh
+2. **Color Bulb v2 (`HL_A19C2`).** wyze-sdk 2.3.9 doesn't list it; bloodwyze registers it as a mesh
    bulb (same family as BR30). Check on/off, brightness and color actually take effect.
 
 ## Verified against a real account (v0.1.0, 2026-10-20)
@@ -59,8 +59,28 @@ account:
 - `rename` also takes cameras (device type `Camera`), at the owner's request. Only the name; there are
   still no camera controls. Not yet verified on a real camera.
 
+## v0.5.0: rewritten in Blood
+
+The owner asked for it, and for the new name: the project and program were `wyze` and `wyzectl` until
+then. Same commands, output, MCP tools and session format as v0.4.0. Both versions ran
+105 command lines and 20 MCP calls against one fake Wyze; output, exit codes and what they send match,
+except:
+
+- **Light strips get their color.** wyze-sdk drops it when it sets the color mode, so on an `HL_LSL`
+  the old version only switched to color mode. Still not checked on a real strip.
+- **Fewer requests.** The device list is downloaded once per command, not once per light, and requests
+  share a connection.
+- **New names:** `BLOODWYZE_CACHE`, and the session is in `~/.cache/bloodwyze/session.json`.
+- **No codes by text message.** An authenticator app still works.
+- Error wording for bad command lines, and exit code 1 instead of 2 when Wyze ignores a rename.
+
+Checked on a real account (2026-12-31): devices, lights, groups and plugs read the same as with v0.4.0
+(lights in 3 s instead of 19), and setting brightness on a color and a white bulb succeeds.
+
+HTTPS goes through `curl`, because Blood's TLS is unaudited. MD5 is ours (`src/md5.blood`): Blood has none.
+
 ## Later
 
 - Scenes (save and restore the state of a group).
-- Effects on light strips (`set_effect` exists in wyze-sdk).
-- A smoke test the owner can run read-only (`wyzectl --json lights`, redacted).
+- Effects on light strips (see `set_effect` in wyze-sdk).
+- A smoke test the owner can run read-only (`bloodwyze --json lights`, redacted).

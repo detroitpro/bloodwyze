@@ -1,0 +1,87 @@
+/// HTTPS, through the system's `curl`. Blood's own TLS is unaudited, and these requests carry the
+/// login of a whole Wyze account, so the encryption is left to a program that has been reviewed.
+namespace bloodwyze
+
+/// One POST with a JSON body.
+pub struct Request {
+    pub url: str
+    pub headers: Vec<str>
+    pub body: str
+}
+
+/// The status and body of one answer.
+pub struct Reply {
+    pub status: u64
+    pub body: str
+}
+
+/// Where requests go: `Http.Curl` in the program, a fake Wyze in the tests.
+pub service Http default Http.Curl {
+    /// Sends `requests` in order over one connection and returns a reply for each.
+    fn post(requests: Vec<Request>) -> Vec<Reply> fails { Error };
+}
+
+/// Ends each reply in curl's output, before the status. Wyze's JSON never holds a raw newline.
+priv const MARK: str = "\n#bloodwyze-status "
+
+/// Puts `value` in a curl config file as a quoted string.
+priv fn push_option(mut config: str, name: str, value: str) {
+    config.push(name)
+    config.push(" = \"")
+    config.push(value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n"))
+    config.push("\"\n")
+}
+
+/// The curl config that sends `requests`. It goes to curl's standard input, so no credential or
+/// token is ever in a command line, where other users could read it.
+pub fn curl_config(requests: Vec<Request>) -> str {
+    let config = ""
+    for i in 0..requests.len() {
+        let r = requests[i]
+        if i > 0 { config.push("next\n") }
+        push_option(mut config, "url", r.url)
+        for h in r.headers { push_option(mut config, "header", h) }
+        push_option(mut config, "data-raw", r.body)
+        push_option(mut config, "write-out", "$MARK%{http_code}\n")
+        config.push("silent\nshow-error\nproto = \"=https\"\nmax-time = 30\n")
+    }
+    config
+}
+
+/// Splits what curl printed into replies.
+pub fn curl_replies(output: str) -> Vec<Reply> {
+    let replies: Vec<Reply> = []
+    let from: u64 = 0
+    while (try output.find_from(MARK, from)).ok() is .Some(at) {
+        let after = at + MARK.len()
+        let end = output.find_from("\n", after) ?? output.len()
+        let status = std.num.parse_u64(output[after..end]) ?? 0
+        replies.push(Reply { status, body: output[from..at].clone() })
+        from = std.num.min(end + 1, output.len())
+    }
+    replies
+}
+
+pub layer Http.Curl: Http needs { std.sys.Process } {
+    fn post(requests: Vec<Request>) -> Vec<Reply> fails { Error } {
+        try {
+            let command = std.sys.command("curl")
+            // -q: ignore ~/.curlrc, which could add a proxy or turn certificate checks off.
+            std.sys.arg(mut command, "-q")
+            std.sys.arg(mut command, "-K")
+            std.sys.arg(mut command, "-")
+            let child = std.sys.spawn_stdin(command)?
+            let sent = try child.write_all(curl_config(requests))
+            let output = child.close()?
+            if !(output.status is .Code(0)) || sent.is_err() {
+                fail Error.http(output.stderr.trim())
+            }
+            let replies = curl_replies(output.stdout)
+            if replies.len() != requests.len() { fail Error.http("curl returned too few replies") }
+            replies
+        } catch {
+            std.sys.IoError { path, .. } => fail Error.http("cannot run $path")
+            Error { kind, message } => fail Error { kind, message }
+        }
+    }
+}

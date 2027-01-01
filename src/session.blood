@@ -1,0 +1,306 @@
+/// Credentials, the cached Wyze session, and retrying a call once the access token expires.
+///
+/// Wyze rate-limits logins, so a session is reused: the access token (about 2 days) and refresh
+/// token (about 30 days) are cached in a private file. An expired access token is refreshed; a dead
+/// refresh token falls back to a fresh login. Tokens and credentials are never printed.
+namespace bloodwyze
+
+/// Everything a Wyze call needs from the outside.
+pub layer World = {
+    Http.Curl
+    std.sys.Clock.Live
+    std.sys.Random.Live
+    std.sys.SystemEnv
+    std.sys.SystemFs
+}
+
+priv const API: str = "https://api.wyzecam.com"
+priv const AUTH: str = "https://auth-prod.api.wyze.com"
+priv const APP_VERSION: str = "2.19.14"
+/// Public constants of the Wyze app, the same for everyone; wyze-sdk ships them too.
+priv const APP_API_KEY: str = "RckMFKbsds5p6QY3COEXc2ABwNTYY0q18ziEiSEm"
+priv const APP_ID: str = "9319141212m2ik"
+priv const SC: str = "a626948714654991afd3c0dbd7cdb901"
+priv const SV_REFRESH: str = "d91914dd28b7492ab9dd17f7707d35a3"
+
+/// The tokens, in the format the Python version (`wyzectl`) cached them in: its file still works here.
+@derive(std.Json)
+pub struct Tokens {
+    pub access_token: str
+    pub refresh_token: str
+}
+
+pub struct Session {
+    priv tokens: Option<Tokens> = .None
+    priv phone_id: str = ""
+}
+
+pub fn Session.new() -> Session { Session {} }
+
+/// Appends `"key":"value"` to a JSON object being written.
+pub fn push_field(mut out: std.bytes.Bytes, key: str, value: str) {
+    if !out.is_empty() { out.push_byte(',') }
+    std.json.push_str(mut out, key)
+    out.push_byte(':')
+    std.json.push_str(mut out, value)
+}
+
+/// `{...}` around fields written with `push_field`.
+pub fn object(fields: std.bytes.Bytes) -> str {
+    let text = fields.clone().into_str_lossy()
+    "{$text}"
+}
+
+priv fn now_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000 }
+
+priv fn env(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+/// Where the session is cached.
+pub fn cache_path() -> str needs { std.sys.Env } {
+    let path = env("BLOODWYZE_CACHE")
+    if !path.is_empty() { return path }
+    let base = env("XDG_CACHE_HOME")
+    if base.is_empty() { base = std.path.join(env("HOME"), ".cache") }
+    std.path.join(base, "bloodwyze/session.json")
+}
+
+priv fn read_cache() -> Option<Tokens> needs { std.sys.Env, std.sys.Fs } {
+    let text = std.sys.Fs.read_text(cache_path()) ?? ""
+    let .Ok(tokens) = (try std.json.decode<Tokens>(text)) else { return .None }
+    if tokens.access_token.is_empty() || tokens.refresh_token.is_empty() { return .None }
+    .Some(tokens)
+}
+
+priv fn write_cache(tokens: Tokens) needs { std.sys.Env, std.sys.Fs } fails { Error } {
+    let path = cache_path()
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        // 0600 from its first byte, and renamed into place, so nobody else ever reads the tokens.
+        let file = std.sys.AtomicFile.create(path, 0o600)?
+        match try file.write_all(std.json.encode(tokens)) {
+            .Ok(_) => file.commit()?
+            .Err(e) => {
+                file.abort()
+                fail e
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => fail Error.config("cannot write the session cache $path")
+    }
+}
+
+/// Drops the cached session; the next call logs in again.
+pub fn Session.forget(mut s: Session) needs { std.sys.Env, std.sys.Fs } fails { Error } {
+    s.tokens = .None
+    let path = cache_path()
+    try { std.sys.Fs.remove(path)? } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind != .NotFound { fail Error.config("cannot remove the session cache $path") }
+        }
+    }
+}
+
+/// The text at `key`, or `""` when it is missing, null or not text.
+priv fn text_at(c: std.json.Cursor, key: str) -> str {
+    let .Ok(found) = (try c.opt_str(key)) else { return "" }
+    found ?? ""
+}
+
+/// Fails unless `reply` is a success, with a message fit to show.
+pub fn check_reply(reply: Reply) fails { Error } {
+    let doc = std.json.Cursor.new(reply.body)
+    let message = text_at(doc, "msg")
+    if message.is_empty() { message = text_at(doc, "description") }
+    // Wyze sends the code as text or as a number, and leaves it out on some successes.
+    let code = text_at(doc, "code")
+    for key in ["code", "errorCode"] {
+        if code.is_empty() {
+            if (try doc.opt_i64(key)) is .Ok(.Some(n)) { code = "$n" }
+        }
+    }
+    if code == "2001" || message == "AccessTokenError" {
+        fail Error { kind: .Expired, message: "the access token has expired" }
+    }
+    if reply.status >= 400 || reply.status < 200 {
+        fail Error.http(if message.is_empty() { "HTTP ${reply.status}" } else { "HTTP ${reply.status}: $message" })
+    }
+    if code.is_empty() || code == "1" { return }
+    if message.contains("Too many failed attempts") {
+        fail Error.api("too many failed login attempts; wait a while before trying again")
+    }
+    if message.contains("Invalid User Name or Password") || message == "UserNameOrPasswordError" {
+        fail Error.api("the username or password is incorrect")
+    }
+    if message == "UserIsLocked" { fail Error.api("the user account is locked") }
+    fail Error.api("code $code: $message")
+}
+
+/// The request for `path`: `fields` plus what every call carries.
+priv fn Session.request(s: Session, path: str, sv: str, fields: std.bytes.Bytes) -> Request needs { std.sys.Clock } {
+    let body = fields.clone()
+    push_field(mut body, "sv", sv)
+    if s.tokens is .Some(t) { push_field(mut body, "access_token", t.access_token) }
+    push_field(mut body, "app_name", "com.hualai")
+    push_field(mut body, "app_ver", "com.hualai___$APP_VERSION")
+    push_field(mut body, "app_version", APP_VERSION)
+    push_field(mut body, "phone_id", s.phone_id)
+    push_field(mut body, "phone_system_type", "2")
+    push_field(mut body, "sc", SC)
+    body.push_str(",\"ts\":${now_ms()}")
+    Request {
+        url: "$API$path"
+        headers: ["Content-Type: application/json;charset=utf-8", "User-Agent: okhttp/4.7.2"]
+        body: object(body)
+    }
+}
+
+/// One call to Wyze's app API.
+pub struct Call {
+    pub path: str
+    pub sv: str
+    /// JSON fields written with `push_field`.
+    pub fields: std.bytes.Bytes
+}
+
+priv fn Session.send(s: Session, calls: Vec<Call>) -> Vec<str> needs { Http, std.sys.Clock } fails { Error } {
+    let replies = Http.post([s.request(c.path, c.sv, c.fields) for c in calls])?
+    for r in replies { check_reply(r)? }
+    [r.body.clone() for r in replies]
+}
+
+/// Makes `calls` in order and returns each reply's JSON. Logs in when there is no session, and
+/// renews an expired one once.
+pub fn Session.call(mut s: Session, calls: Vec<Call>) -> Vec<str> needs { World } fails { Error } {
+    if calls.len() == 0 { return [] }
+    if s.phone_id.is_empty() { s.phone_id = new_phone_id()? }
+    if s.tokens is .None { s.tokens = read_cache() }
+    if s.tokens is .None { s.login()? }
+    match move (try s.send(calls)) {
+        .Ok(bodies) => bodies
+        .Err(e) => {
+            if e.kind != .Expired { fail e }
+            s.renew()?
+            s.send(calls)?
+        }
+    }
+}
+
+priv fn new_phone_id() -> str needs { std.sys.Random } fails { Error } {
+    let bytes = std.sys.Random.bytes(16) catch { std.os.Errno { .. } => fail Error.config("no random numbers") }
+    let hex = std.enc.hex_str(bytes)
+    "${hex[0..8]}-${hex[8..12]}-4${hex[13..16]}-a${hex[17..20]}-${hex[20..32]}"
+}
+
+priv fn Session.renew(mut s: Session) needs { World } fails { Error } {
+    let fields = std.bytes.Bytes.new()
+    if s.tokens is .Some(t) { push_field(mut fields, "refresh_token", t.refresh_token) }
+    match move (try s.send([Call { path: "/app/user/refresh_token", sv: SV_REFRESH, fields }])) {
+        .Ok(bodies) => {
+            let data = std.json.Cursor.new(bodies[0]).field("data") catch { _ => fail bad_reply() }
+            s.keep(text_at(data, "access_token"), text_at(data, "refresh_token"))?
+        }
+        .Err(e) => {
+            // Only a refusal means the refresh token is dead. Logins are rate-limited, so a network
+            // failure must not cause one.
+            if e.kind is .Http { fail e }
+            s.login()?
+        }
+    }
+}
+
+priv fn Session.keep(mut s: Session, move access_token: str, move refresh_token: str) needs { std.sys.Env, std.sys.Fs } fails { Error } {
+    if access_token.is_empty() || refresh_token.is_empty() { fail bad_reply() }
+    let tokens = Tokens { access_token, refresh_token }
+    write_cache(tokens)?
+    s.tokens = .Some(tokens)
+}
+
+/// Wyze sent something this program doesn't understand.
+pub fn bad_reply() -> Error { Error.api("unexpected reply; Wyze may have changed its API") }
+
+/// The password as Wyze wants it: MD5 three times over.
+pub fn password_hash(password: str) -> str {
+    bloodwyze.md5.hex(bloodwyze.md5.hex(bloodwyze.md5.hex(password)))
+}
+
+/// The `signature2` header for a sign-in body. No secret goes in: before login there is no token.
+pub fn signature(body: str) -> str { bloodwyze.md5.hmac_hex(bloodwyze.md5.hex("NoneNone"), body) }
+
+/// The six digits an authenticator app shows for `key` (base32) at `seconds` since 1970.
+pub fn totp(key: str, seconds: u64) -> str fails { std.Malformed } {
+    let clean = std.text.ascii_upper_str(key.replace(" ", "").replace("=", ""))
+    while clean.len() % 8 != 0 { clean.push("=") }
+    let secret = std.enc.base32_decode_vec(clean, .Standard)?
+    let counter = std.bytes.Bytes.new()
+    counter.push_u64_be(seconds / 30)
+    let mac = std.crypto.hmac_sha1(secret, counter)
+    let at = (mac[19] & 0x0f).to_u64()
+    let n = ((mac[at] & 0x7f).to_u64() << 24) | (mac[at + 1].to_u64() << 16) | (mac[at + 2].to_u64() << 8)
+        | mac[at + 3].to_u64()
+    let digits = "${n % 1_000_000}"
+    while digits.len() < 6 { digits = "0$digits" }
+    digits
+}
+
+priv fn Session.auth(s: Session, path: str, mut fields: std.bytes.Bytes, extra: Vec<str>) -> str needs { Http, std.sys.Clock } fails { Error } {
+    let nonce = "${now_ms()}"
+    push_field(mut fields, "nonce", nonce)
+    let body = object(fields)
+    let headers: Vec<str> = [
+        "Content-Type: application/json",
+        "x-api-key: $APP_API_KEY",
+        "appid: $APP_ID",
+        "appinfo: wyze_android_$APP_VERSION",
+        "phoneid: ${s.phone_id}",
+        "requestid: ${bloodwyze.md5.hex(bloodwyze.md5.hex(nonce))}",
+        "signature2: ${signature(body)}",
+    ]
+    for h in extra { headers.push(h.clone()) }
+    let replies = Http.post([Request { url: "$AUTH$path", headers, body }])?
+    check_reply(replies[0])?
+    replies[0].body.clone()
+}
+
+priv fn Session.login(mut s: Session) needs { World } fails { Error } {
+    let missing = [n.clone() for n in ["WYZE_EMAIL", "WYZE_PASSWORD", "WYZE_KEY_ID", "WYZE_API_KEY"] if env(n).is_empty()]
+    if missing.len() > 0 { fail Error.config("missing ${std.text.join(missing, ", ")}") }
+    let email = env("WYZE_EMAIL")
+    let password = password_hash(env("WYZE_PASSWORD"))
+    let fields = std.bytes.Bytes.new()
+    push_field(mut fields, "email", email)
+    push_field(mut fields, "password", password)
+    let body = s.auth("/api/user/login", mut fields, [
+        "keyid: ${env("WYZE_KEY_ID")}",
+        "apikey: ${env("WYZE_API_KEY")}",
+        "User-Agent: bloodwyze",
+    ])?
+    let doc = std.json.Cursor.new(body)
+    if text_at(doc, "access_token").is_empty() {
+        // Two-factor: Wyze wants a second request with a code.
+        let app = totp_app(doc) ?? ""
+        let key = env("WYZE_TOTP_KEY")
+        if app.is_empty() || key.is_empty() {
+            fail Error.config("this account needs a two-factor code; use an authenticator app and set WYZE_TOTP_KEY")
+        }
+        let seconds = (now_ms() / 1000).to_u64()
+        let code = totp(key, seconds) catch { std.Malformed { .. } => fail Error.config("WYZE_TOTP_KEY is not base32") }
+        fields = std.bytes.Bytes.new()
+        push_field(mut fields, "email", email)
+        push_field(mut fields, "password", password)
+        push_field(mut fields, "mfa_type", "TotpVerificationCode")
+        push_field(mut fields, "verification_id", app)
+        push_field(mut fields, "verification_code", code)
+        body = s.auth("/user/login", mut fields, ["User-Agent: wyze_android_$APP_VERSION"])?
+    }
+    let done = std.json.Cursor.new(body)
+    s.keep(text_at(done, "access_token"), text_at(done, "refresh_token"))?
+}
+
+/// The id of the account's authenticator app in a login reply.
+priv fn totp_app(reply: std.json.Cursor) -> Option<str> {
+    try {
+        reply.field("mfa_details")?.field("totp_apps")?.index(0)?.opt_str("app_id")?
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}

@@ -1,0 +1,327 @@
+namespace bloodwyze
+
+test "lights have a state, a kind and trimmed names, in order" {
+    provide { Fake } {
+        let s = signed_in()?
+        let found = s.lights()?
+        assert [x.name.clone() for x in found] == ["Hall", "hall", "Living Room Lamp", "Office Strip", "Pro Strip"]
+        assert [x.kind.clone() for x in found] == ["white", "white", "color", "strip", "strip"]
+        assert [x.online for x in found] == [true, false, true, true, true]
+        assert found[2].on == .Some(true)
+        assert found[2].brightness == .Some(50)
+        assert found[2].color_temp == .Some(3000)
+        assert found[2].color == .Some("FF00AA")
+        assert found[0].color == .None
+        assert sent().is_empty()
+    }
+}
+
+test "scales and switches are named by model" {
+    let list = r#"{"data":{"device_list":[{"product_type":"Common","product_model":"WL_SCU"},{"product_type":"Common","product_model":"LD_SS1"},{"product_type":"Common","product_model":"X"},{"product_type":"Camera","product_model":"HL_CAM4"}]}}"#
+    assert [d.r#type.clone() for d in parse_account(list)?.devices] == ["WyzeScale", "Switch", "Common", "Camera"]
+}
+
+test "a color bulb takes its changes as mesh actions" {
+    provide { Fake } {
+        let s = signed_in()?
+        let _ = s.set_light("living", Change { brightness: .Some(40), color: .Some("#ff8800") })?
+        let start = r#"/app/v2/auto/run_action_list {"action_list":[{"instance_id":"AAAA00000001","provider_key":"WLPA19C","action_key":"set_mesh_property","action_params":{"list":[{"mac":"AAAA00000001","plist":["#
+        let lines = sent()
+        assert lines.len() == 3
+        assert lines[0] == "$start{\"pid\":\"P3\",\"pvalue\":\"1\"}]}]}}]"
+        assert lines[1] == "$start{\"pid\":\"P1501\",\"pvalue\":\"40\"}]}]}}]"
+        assert lines[2] == "$start{\"pid\":\"P1507\",\"pvalue\":\"FF8800\"}]}]}}]"
+    }
+}
+
+test "a white bulb takes its changes as properties" {
+    provide { Fake } {
+        let s = signed_in()?
+        let _ = s.set_light("Hall", Change { color_temp: .Some(2700) })?
+        let start = r#"/app/v2/device/set_property_list {"device_mac":"AAAA00000002","device_model":"HL_HWB2","property_list":["#
+        assert sent() == ["$start{\"pid\":\"P3\",\"pvalue\":\"1\"}]", "$start{\"pid\":\"P1502\",\"pvalue\":\"2700\"}]"]
+    }
+}
+
+test "strips also switch between color and white, and get the color itself" {
+    provide { Fake } {
+        let s = signed_in()?
+        let _ = s.set_light("office", Change { color: .Some("00ff00") })?
+        let _ = s.set_light("pro", Change { color: .Some("00ff00") })?
+        let _ = s.set_light("office", Change { color_temp: .Some(1800) })?
+        let lines = sent()
+        assert lines[1].contains(r#"[{"pid":"P1507","pvalue":"00FF00"},{"pid":"P1508","pvalue":"1"}]"#)
+        assert lines[3].contains(r#"{"pid":"P1508","pvalue":"1"},{"pid":"P1515","pvalue":"0000FF00#0000FF00#"#)
+        assert lines[5].contains(r#"[{"pid":"P1502","pvalue":"1800"},{"pid":"P1508","pvalue":"2"}]"#)
+    }
+}
+
+test "off is one call" {
+    provide { Fake } {
+        let s = signed_in()?
+        let _ = s.set_light("living", Change { on: .Some(false) })?
+        assert sent().len() == 1
+        assert sent()[0].contains(r#"{"pid":"P3","pvalue":"0"}"#)
+    }
+}
+
+test "refused changes send nothing" {
+    provide { Fake } {
+        let s = signed_in()?
+        assert_refused((try s.set_light("living", Change { brightness: .Some(0) })).err(), "1-100")
+        assert_refused((try s.set_light("living", Change { brightness: .Some(101) })).err(), "1-100")
+        assert_refused((try s.set_light("Hall", Change { color_temp: .Some(1800) })).err(), "2700-6500")
+        assert_refused((try s.set_light("living", Change { color_temp: .Some(1799) })).err(), "1800-6500")
+        assert_refused((try s.set_light("Hall", Change { color: .Some("ff0000") })).err(), "has no color")
+        assert_refused((try s.set_light("living", Change { color: .Some("red") })).err(), "hex")
+        assert_refused((try s.set_light("living", Change { color: .Some("ff0000"), color_temp: .Some(3000) })).err(), "not both")
+        assert_refused((try s.set_light("living", Change { on: .Some(false), brightness: .Some(5) })).err(), "takes no")
+        assert_refused((try s.set_light("garage", Change { on: .Some(true) })).err(), "no match")
+        assert_refused((try s.set_light("strip", Change { on: .Some(true) })).err(), "more than one")
+        assert_refused((try s.set_light("Front Door", Change { on: .Some(false) })).err(), "no match")
+        assert_refused((try s.set_group("living", Change { color: .Some("ff0000") })).err(), "has no color")
+        assert_refused((try s.set_plug("office", true)).err(), "no match")
+        assert sent().is_empty()
+    }
+}
+
+test "names match by case, then MAC, then a unique part" {
+    provide { Fake } {
+        let s = signed_in()?
+        assert s.light("Hall")?.mac == "AAAA00000002"
+        assert s.light("hall")?.mac == "AAAA00000006"
+        assert s.light("LIVING ROOM LAMP")?.mac == "AAAA00000001"
+        assert s.light("aaaa00000003")?.name == "Office Strip"
+        assert s.light("pro")?.name == "Pro Strip"
+        assert_refused((try s.light("HALL")).err(), "more than one: Hall, hall")
+    }
+}
+
+test "groups list only their lights, and change them all" {
+    provide { Fake } {
+        let s = signed_in()?
+        let groups = groups_of(s.account()?)
+        assert groups.len() == 1
+        assert groups[0].lights == ["Hall", "Living Room Lamp"]
+        let changed = s.set_group("LIVING", Change { on: .Some(false) })?
+        assert [x.name.clone() for x in changed] == ["Hall", "Living Room Lamp"]
+        assert sent().len() == 2
+    }
+}
+
+test "plugs" {
+    provide { Fake } {
+        let s = signed_in()?
+        let found = s.plugs()?
+        assert [x.outdoor for x in found] == [false, true]
+        assert [x.online for x in found] == [true, false]
+        let _ = s.set_plug("chair", false)?
+        assert sent() == [r#"/app/v2/device/set_property {"device_mac":"CCCC00000001","device_model":"WLPP1CFH","pid":"P3","pvalue":"0""#]
+    }
+}
+
+test "rename sends only the name and reads it back" {
+    provide { Fake } {
+        let s = signed_in()?
+        assert s.rename("office strip", " Desk \"1\" ")?.name == "Desk \"1\""
+        assert sent() == [r#"/app/device/set_device_info {"device_mac":"AAAA00000003","device_model":"HL_LSL","device_nickname":"Desk \"1\"""#]
+        assert s.rename("aaaa00000003", "desk \"1\"")?.name == "desk \"1\""
+    }
+}
+
+test "refused renames send nothing" {
+    provide { Fake } {
+        let s = signed_in()?
+        assert_refused((try s.rename("Front Lock", "Side Lock")).err(), "not a light, plug or camera")
+        assert_refused((try s.rename("office", "Desk")).err(), "called exactly")
+        assert_refused((try s.rename("Office Strip", "chair light")).err(), "already called")
+        for bad in ["  ", "a\nb", std.text.join(Vec.filled(65, "x"), "")] {
+            assert_refused((try s.rename("Office Strip", bad)).err(), "1-64")
+        }
+        assert sent().is_empty()
+    }
+}
+
+test "a rename that Wyze ignores is an error" {
+    provide { Fake } {
+        let s = signed_in()?
+        turn_on("/ignore")?
+        let e = (try s.rename("Office Strip", "Desk")).err()
+        assert e is .Some(_)
+        if e is .Some(found) { assert found.message.contains("still shows 'Office Strip'") }
+        // A camera may be renamed: it's asked for, and the fake just doesn't apply it.
+        let _ = try s.rename("Front Door", "Porch Cam")
+        assert sent().len() == 2
+    }
+}
+
+test "an expired token is refreshed once and cached" {
+    provide { Fake } {
+        let s = signed_in()?
+        turn_on("/expired")?
+        assert s.account()?.devices.len() == 9
+        assert sent() == [r#"/app/user/refresh_token {"refresh_token":"old-r""#]
+        assert std.sys.Fs.read_text("/cache/session.json")? == r#"{"access_token":"fresh","refresh_token":"fresh-r"}"#
+    }
+}
+
+test "forget removes the cache, and is fine without one" {
+    provide { Fake } {
+        let s = signed_in()?
+        s.forget()?
+        assert !std.sys.Fs.exists("/cache/session.json")?
+        s.forget()?
+    }
+}
+
+test "a dead refresh token logs in again" {
+    provide { Fake } {
+        let s = signed_in()?
+        with_credentials()
+        turn_on("/expired")?
+        turn_on("/dead")?
+        assert s.account()?.devices.len() == 9
+        assert sent().len() == 2
+        assert sent()[1].starts_with(r#"/api/user/login {"email":"test@example.com","password":"1b455917fe0b9f3f1b3a640c04b2fd9d","nonce":""#)
+        assert std.sys.Fs.read_text("/cache/session.json")?.contains("new-r")
+    }
+}
+
+test "a network failure never causes a login" {
+    provide { Fake } {
+        let s = signed_in()?
+        with_credentials()
+        turn_on("/down")?
+        let e = (try s.account()).err()
+        assert e is .Some(_)
+        if e is .Some(found) { assert found.kind == .Http && found.status() == 1 }
+        assert sent().is_empty()
+    }
+}
+
+test "two-factor login sends a code from the authenticator key" {
+    provide { Fake } {
+        with_credentials()
+        turn_on("/totp")?
+        let s = Session.new()
+        let e = (try s.account()).err()
+        assert e is .Some(_)
+        if e is .Some(found) { assert found.message.contains("WYZE_TOTP_KEY") }
+        std.sys.Env.TestControl.set("WYZE_TOTP_KEY", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+        assert s.account()?.devices.len() == 9
+        assert sent()[2].starts_with("/user/login ")
+        assert sent()[2].contains(r#""mfa_type":"TotpVerificationCode","verification_id":"app-1","verification_code":""#)
+    }
+}
+
+test "missing credentials are named" {
+    provide { Fake } {
+        std.sys.Env.TestControl.set("WYZE_EMAIL", "test@example.com")
+        let s = Session.new()
+        let e = (try s.account()).err()
+        assert e is .Some(_)
+        if e is .Some(found) {
+            assert found.message == "missing WYZE_PASSWORD, WYZE_KEY_ID, WYZE_API_KEY"
+            assert found.status() == 2
+        }
+    }
+}
+
+test "totp matches RFC 6238" {
+    let key = "GEZD GNBV GY3T QOJQ gezdgnbvgy3tqojq"
+    assert totp(key, 59)? == "287082"
+    assert totp(key, 1111111109)? == "081804"
+    assert totp(key, 2000000000)? == "279037"
+}
+
+test "sign-in is signed as the Wyze app signs it" {
+    // Recorded from wyze-sdk 2.3.9.
+    let body = r#"{"nonce":"1798760471922","email":"test@example.com","password":"1b455917fe0b9f3f1b3a640c04b2fd9d"}"#
+    assert password_hash("not-a-password") == "1b455917fe0b9f3f1b3a640c04b2fd9d"
+    assert signature(body) == "830d4aa7e6a6e3a48da339288b84e444"
+}
+
+test "replies: success, HTTP errors and Wyze's own" {
+    check_reply(Reply { status: 200, body: r#"{"code":1}"# })?
+    check_reply(Reply { status: 200, body: r#"{"access_token":"x"}"# })?
+    let cases: Vec<(u64, str, str)> = [
+        (500, "", "HTTP 500"),
+        (400, r#"{"errorCode":1000,"description":"no"}"#, "HTTP 400: no"),
+        (200, r#"{"code":1000,"msg":"Invalid User Name or Password"}"#, "incorrect"),
+        (200, r#"{"code":"1001","msg":"bad"}"#, "code 1001: bad"),
+    ]
+    for c in cases {
+        let e = (try check_reply(Reply { status: c.0, body: c.1.clone() })).err()
+        assert e is .Some(_)
+        if e is .Some(found) { assert found.message.contains(c.2) }
+    }
+}
+
+test "curl gets its orders on stdin, quoted, over HTTPS only" {
+    let r = Request { url: "https://x.example/a", headers: ["k: v"], body: "{\"p\":\"a\\\\b\"}" }
+    let config = curl_config([r, Request { url: "https://x.example/b", headers: [], body: "{}" }])
+    assert config.contains("url = \"https://x.example/a\"\nheader = \"k: v\"\ndata-raw = \"{\\\"p\\\":\\\"a\\\\\\\\b\\\"}\"\n")
+    assert config.contains("proto = \"=https\"\n")
+    assert config.split("next\n").len() == 2
+    let replies = curl_replies("{\"a\":1}\n#bloodwyze-status 200\n\n#bloodwyze-status 500\n")
+    assert replies.len() == 2
+    assert replies[0].body == "{\"a\":1}" && replies[0].status == 200
+    assert replies[1].body == "" && replies[1].status == 500
+}
+
+test "the command line prints lines or JSON" {
+    provide { Fake } {
+        let s = signed_in()?
+        run(["light", "set", "office", "--brightness=30", "--temp", "2200"], mut s)?
+        run(["devices", "--json"], mut s)?
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.starts_with("Office Strip              on     50%  #FF00AA  [strip]\n[\n  {\n    \"name\": \"Living Room Lamp\",\n    \"type\": \"MeshLight\",")
+    }
+}
+
+test "bad command lines are refused" {
+    provide { Fake } {
+        let s = signed_in()?
+        let bad: Vec<Vec<str>> = [
+            [], ["camera", "on", "Front Door"], ["lock"], ["light"], ["light", "on"], ["light", "on", "a", "b"],
+            ["light", "set", "office"], ["light", "set", "office", "--brightness"], ["light", "set", "office", "--brightness", "x"],
+            ["light", "set", "office", "--speed", "3"], ["plug", "dance", "chair"], ["group", "get", "living"], ["rename", "a"],
+        ]
+        for args in bad {
+            let refused = try {
+                run(args, mut s)?
+                false
+            } catch {
+                Error { kind, .. } => kind == .Refused
+                _ => ?
+            }
+            assert refused
+        }
+        assert sent().is_empty()
+    }
+}
+
+priv fn say(line: str) needs { std.sys.Stdio.CaptureControl } { std.sys.Stdio.Capture.feed_text("$line\n") }
+
+test "MCP serves the tools and reports refusals as tool errors" {
+    provide { Fake } {
+        let s = signed_in()?
+        say(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
+        say(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        say(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)
+        say(r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_light","arguments":{"name":"living","on":false}}}"#)
+        say(r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"set_light","arguments":{"name":"Hall","color":"ff0000"}}}"#)
+        say(r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_light","arguments":{"nme":"Hall"}}}"#)
+        serve(mut s)?
+        let lines = std.sys.Stdio.Capture.stdout_text()?.lines()
+        assert lines.len() == 5
+        for name in ["list_plugs", "get_plug", "set_plug", "rename_device", "list_devices", "list_lights", "list_groups", "get_light", "set_light", "set_group"] {
+            assert lines[1].contains("\"name\":\"$name\"")
+        }
+        assert !lines[1].contains("camera_") && !lines[1].contains("lock")
+        assert lines[2].contains("Living Room Lamp") && !lines[2].contains("\"isError\":true")
+        assert lines[3].contains("has no color") && lines[3].contains("\"isError\":true")
+        assert lines[4].contains("invalid arguments") && lines[4].contains("\"isError\":true")
+        assert sent().len() == 1
+    }
+}
