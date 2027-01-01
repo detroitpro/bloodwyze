@@ -58,7 +58,14 @@ pub fn Session.set_plug(mut s: Session, name: str, on: bool) -> Plug needs { Wor
     push_field(mut fields, "pid", "P3")
     push_field(mut fields, "pvalue", if on { "1" } else { "0" })
     let _ = s.call([Call { path: "/app/v2/device/set_property", sv: SV_SET_ONE, fields }])?
-    s.plug_states([d])?[0].clone()
+    // Wyze takes a moment to report a change; see `states_after`.
+    let one: Vec<Device> = [d]
+    for wait in [500i64, 1000, 1500, 2000] {
+        let now = s.plug_states(one)?[0].clone()
+        if now.on == .Some(on) || !now.online { return now }
+        std.sys.Clock.sleep(std.time.millis(wait))
+    }
+    s.plug_states(one)?[0].clone()
 }
 
 /// Renames the light, plug or camera called `name` (its full name or MAC), as in the Wyze app.

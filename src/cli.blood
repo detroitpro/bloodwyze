@@ -1,7 +1,7 @@
 /// The command line.
 namespace bloodwyze
 
-pub const VERSION: str = "0.5.0"
+pub const VERSION: str = "0.5.1"
 
 priv const HELP: str = """
 bloodwyze: Wyze lights and plugs from the command line.

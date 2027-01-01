@@ -79,6 +79,12 @@ Checked on a real account (2026-12-31): devices, lights, groups and plugs read t
 
 HTTPS goes through `curl`, because Blood's TLS is unaudited. MD5 is ours (`src/md5.blood`): Blood has none.
 
+## v0.5.1
+
+- The state printed after a change is the new one. v0.5.0 was fast enough to read a light before Wyze
+  reported the change, and printed the old brightness (seen on a real bulb, 2026-12-31). It now looks
+  again for up to 5 seconds.
+
 ## Later
 
 - Scenes (save and restore the state of a group).

@@ -196,12 +196,36 @@ pub fn change_calls(d: Device, c: Change) -> Vec<Call> {
     calls
 }
 
+/// Whether `x` shows what `c` asked for.
+pub fn Light.shows(x: Light, c: Change) -> bool {
+    if x.on != .Some(c.on ?? true) { return false }
+    if c.brightness.is_some() && x.brightness != c.brightness { return false }
+    if c.color_temp.is_some() && x.color_temp != c.color_temp { return false }
+    if c.color is .Some(color) { return x.color == .Some(hex_color(color)) }
+    true
+}
+
+/// The lights' state once it shows `c`. Wyze takes a moment to report a change, so this looks again
+/// for up to 5 seconds, then returns what Wyze says. An offline light can't change: no waiting for it.
+priv fn Session.states_after(mut s: Session, devices: Vec<Device>, c: Change) -> Vec<Light> needs { World } fails { Error } {
+    for wait in [500i64, 1000, 1500, 2000] {
+        let now = s.light_states(devices)?
+        let settled = true
+        for x in now {
+            if x.online && !x.shows(c) { settled = false }
+        }
+        if settled { return now }
+        std.sys.Clock.sleep(std.time.millis(wait))
+    }
+    s.light_states(devices)?
+}
+
 /// Changes one light and returns its state afterwards.
 pub fn Session.set_light(mut s: Session, name: str, c: Change) -> Light needs { World } fails { Error } {
     let d = resolve(name, lights_of(s.account()?))?
     validate(d, c)?
     let _ = s.call(change_calls(d, c))?
-    s.light_states([d])?[0].clone()
+    s.states_after([d], c)?[0].clone()
 }
 
 /// The app's groups that have lights in them.
@@ -232,5 +256,5 @@ pub fn Session.set_group(mut s: Session, name: str, c: Change) -> Vec<Light> nee
         for call in move change_calls(d, c) { calls.push(move call) }
     }
     let _ = s.call(calls)?
-    s.light_states(members)?
+    s.states_after(members, c)?
 }
