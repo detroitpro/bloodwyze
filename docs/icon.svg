@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- A light bulb, blood red and dripping, in the same room as Ghost's icon. Its filament is a W. -->
+  <defs>
+    <radialGradient id="room" cy=".42"><stop offset="0" stop-color="#4a0709"/><stop offset=".75" stop-color="#0a0304"/></radialGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4a3d"/><stop offset="1" stop-color="#d3151a"/></linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="11" fill="url(#room)" stroke="#5e1012" stroke-width="1"/>
+  <path fill="url(#glass)" d="M24 6.5a11.6 11.6 0 0 1 7.2 20.7c-1.5 1.2-2.3 2.5-2.3 4.1h-9.8c0-1.6-.8-2.9-2.3-4.100A11.6 11.6 0 0 1 24 6.500z"/>
+  <path fill="none" stroke="#fff3ec" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" d="M18.8 16l2.6 7.200L24 17.300l2.6 5.900L29.2 16"/>
+  <rect x="19.1" y="32.5" width="9.8" height="2.1" rx="1.050" fill="#d3151a"/>
+  <path fill="#d3151a" d="M19.8 35.700h8.400v1.100a.9.9 0 0 1-.9.9h-.3v3.700a.8.8 0 0 1-1.6 0v-3.700h-1v1.400a.75.75 0 0 1-1.5 0v-1.400h-.8v5.300a.8.8 0 0 1-1.6 0v-5.300a.9.9 0 0 1-.7-.9z"/>
+</svg>

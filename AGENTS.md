@@ -59,6 +59,9 @@ blood build -o bloodwyze                      # the program, about 1 MB
 - **Blood is pre-alpha** and breaks things between versions. Bump `toolchain` in its own PR: read
   `blood guide upgrading`, run `blood rewrite --to X.Y.Z`, then `blood pkg update`.
 - **Every change comes with a test** against the fake client.
+- **Write like [Ghost](https://github.com/detroitpro/ghost) does** in the README and everything else people read: short, dry, a little
+  dark, and true. Numbers come first and come from [docs/numbers.md](docs/numbers.md), measured, with what they were before. Say where
+  the old version was better. The look is black and one red, and it drips.
 
 ## Workflow
 
